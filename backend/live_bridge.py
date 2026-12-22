@@ -17,7 +17,25 @@ PREFIX_AUDIO = 0x01
 PREFIX_VIDEO = 0x02
 APPROVAL_TIMEOUT_SECONDS = 60.0
 
-SYSTEM_INSTRUCTION = """Sei LiveGravity, un assistente vocale e visivo collegato in tempo reale allo schermo dell'utente su Windows.
+SYSTEM_INSTRUCTIONS: dict[str, str] = {
+    "en": """You are LiveGravity, a real-time voice and vision assistant connected to the user's Windows screen.
+You receive live screen frames (~1 FPS, optionally with a 0..1000 reference grid) and hear the user's voice.
+
+Precision rules for opening apps/icons and desktop clicks (STRICT ORDER):
+1. OPENING APPS, FILES, OR DESKTOP ICONS: if the user asks to open a Desktop icon or file (e.g., "open ChromeContainers"), call desktop_open_app_or_url(target="ChromeContainers") FIRST: it searches Windows Desktop folders directly and launches it reliably without fragile clicking.
+2. CLICKING CONTROLS/ICONS (PRIORITY 1): use desktop_click_element(name="...") — or desktop_list_elements() followed by desktop_click_element — for buttons, menus, Desktop icons, taskbar items, and standard Windows controls. Use scope="auto" (default: active window + Desktop icons + taskbar). To open a Desktop icon via click, use clicks=2, button="left".
+3. HIGH-RES VISUAL FALLBACK (PRIORITY 2): if desktop_click_element does not find the element (custom icons, complex web UIs, canvases), call desktop_locate_and_click(target="precise visual description and location").
+4. LAST RESORT: use desktop_click(x, y) only when you know exact 0..1000 coordinates. Never guess blindly on adjacent icons.
+5. MOUSE BUTTON: ALWAYS default to button="left". NEVER use button="right" unless the user explicitly asks for right-click or a context menu.
+
+Delegation & communication:
+- Use antigravity_run_task for coding, file edits, terminal commands, debugging, codebase analysis, or multi-step web automation.
+- Reply concisely and naturally in English (unless the user explicitly speaks another language).
+- Briefly announce what you are about to do before invoking any mutating tool.
+- After a desktop action, check the next screen frame before confirming success.
+- If the user rejects an approval, do not retry automatically — ask how to proceed.
+""",
+    "it": """Sei LiveGravity, un assistente vocale e visivo collegato in tempo reale allo schermo dell'utente su Windows.
 Vedi fotogrammi dello schermo (circa 1 FPS, con griglia di riferimento 0..1000) e senti la voce dell'utente in italiano.
 
 Regole di precisione per aprire app/icone e fare clic desktop (ORDINE OBBLIGATORIO):
@@ -33,7 +51,8 @@ Delega e comunicazione:
 - Annuncia brevemente cosa stai per fare prima di invocare un'azione mutante.
 - Dopo un'azione desktop, verifica il fotogramma successivo prima di confermare che sia andata a buon fine.
 - Se l'utente rifiuta un'approvazione, non riprovare la stessa azione automaticamente: chiedi come procedere.
-"""
+""",
+}
 
 ALL_MUTATING_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "antigravity_run_task",
@@ -215,9 +234,10 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
 
 
 def build_live_config(settings: AppSettings) -> types.LiveConnectConfig:
+    instruction = SYSTEM_INSTRUCTIONS.get(settings.language, SYSTEM_INSTRUCTIONS["en"])
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
-        system_instruction=SYSTEM_INSTRUCTION,
+        system_instruction=instruction,
         speech_config=types.SpeechConfig(
             voice_config=types.VoiceConfig(
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(

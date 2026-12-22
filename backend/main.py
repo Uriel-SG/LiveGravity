@@ -15,6 +15,7 @@ from backend.config import (
     PRESET_MODELS,
     PRESET_VOICES,
     PROJECT_ROOT,
+    LanguageCode,
     SafetyMode,
     find_agy_path,
     load_settings,
@@ -31,6 +32,7 @@ class ConfigUpdateRequest(BaseModel):
     gemini_api_key: str | None = None
     gemini_live_model: str | None = None
     gemini_voice: str | None = None
+    language: LanguageCode | None = None
     agy_workspace: str | None = None
     safety_mode: SafetyMode | None = None
 
@@ -48,6 +50,7 @@ def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
         "api_key_masked": mask_api_key(settings.gemini_api_key),
         "model": settings.gemini_live_model,
         "voice": settings.gemini_voice,
+        "language": settings.language,
         "preset_models": PRESET_MODELS,
         "preset_voices": PRESET_VOICES,
         "safety_mode": settings.safety_mode,
@@ -109,11 +112,11 @@ def create_app(env_path: Path | None = None) -> FastAPI:
     async def api_models() -> dict[str, Any]:
         settings = load_settings(app.state.env_path)
         if not settings.gemini_api_key:
-            raise HTTPException(status_code=400, detail="GEMINI_API_KEY non configurata.")
+            raise HTTPException(status_code=400, detail="GEMINI_API_KEY is not configured.")
         try:
             models = await asyncio.to_thread(_list_live_models_sync, settings.gemini_api_key)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Impossibile interrogare i modelli: {exc}") from exc
+            raise HTTPException(status_code=502, detail=f"Failed to query models: {exc}") from exc
         return {"models": models, "source": "api"}
 
     @app.post("/api/desktop/test-info")
@@ -121,7 +124,7 @@ def create_app(env_path: Path | None = None) -> FastAPI:
         try:
             return await asyncio.to_thread(desktop.desktop_get_info)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Errore lettura desktop: {exc}") from exc
+            raise HTTPException(status_code=500, detail=f"Desktop info error: {exc}") from exc
 
     @app.post("/api/emergency-stop")
     async def api_emergency_stop() -> dict[str, Any]:
@@ -136,7 +139,7 @@ def create_app(env_path: Path | None = None) -> FastAPI:
         settings = load_settings(app.state.env_path)
         if not settings.gemini_api_key:
             await websocket.send_json(
-                {"type": "error", "message": "GEMINI_API_KEY mancante. Configurala in .env o nelle Impostazioni."}
+                {"type": "error", "message": "GEMINI_API_KEY is missing. Configure it in .env or Settings."}
             )
             await websocket.close(code=4001)
             return

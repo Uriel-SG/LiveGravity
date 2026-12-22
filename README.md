@@ -4,11 +4,11 @@
 
 # LiveGravity
 
-Ponte locale tra **Gemini Live API** (voce bidirezionale + condivisione schermo da browser) e l'esecuzione su Windows tramite **Windows UI Automation**, **Vision Grounding (`box_2d`)**, **PyAutoGUI** e **Antigravity CLI (`agy`)**.
+A local bridge connecting the **Gemini Live API** (real-time bidirectional voice + browser screen sharing) with Windows desktop execution via **Windows UI Automation**, **High-Res Vision Grounding (`box_2d`)**, **PyAutoGUI**, and the **Antigravity CLI (`agy`)**.
 
-> Nota: l'app consumer di Gemini non espone API esterne per lo screen sharing; la console web locale replica quel flusso tramite `getDisplayMedia` + `AudioWorklet` (con cancellazione dell'eco nativa del browser) collegato alle Gemini Live API (`google-genai`).
+> Note: The consumer Gemini app does not expose external APIs for its screen-sharing stream. LiveGravity's local web console replicates that workflow using `getDisplayMedia` + `AudioWorklet` (with native browser echo cancellation) connected directly to the Gemini Live API (`google-genai`).
 
-## Installazione
+## Installation
 
 ```powershell
 python -m venv .venv
@@ -16,30 +16,32 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-Inserisci la tua `GEMINI_API_KEY` (da Google AI Studio) in `.env` oppure direttamente nel modale **Impostazioni** della console web (`.env` è escluso da git).
+Set your `GEMINI_API_KEY` (from Google AI Studio) in `.env` or directly in the web console's **Settings** modal (`.env` is gitignored).
 
-## Avvio Rapido
+## Quick Start
 
 ```powershell
 .\start.ps1
 ```
 
-Apri `http://127.0.0.1:8765`.
+Open `http://127.0.0.1:8765` in Chrome or Edge.
 
-Per creare un collegamento Windows con l'icona di **LiveGravity** (nella cartella progetto e sul Desktop):
+To create Windows shortcuts with the **LiveGravity** icon (in the project folder and on your Desktop):
 
 ```powershell
 .\create_shortcut.ps1
 ```
 
-## Funzionalità Chiave
+## Key Features
 
-- **Precisione clic a 3 livelli**:
-  1. Apertura diretta di app, URL e icone Desktop (`desktop_open_app_or_url`).
-  2. **Windows UI Automation** (`desktop_list_elements` / `desktop_click_element`) per finestra attiva, icone Desktop e barra applicazioni.
-  3. **High-Res Vision Grounding** (`desktop_locate_and_click` con `gemini-flash-lite-latest` e `box_2d`) + griglia `0..1000` opzionale sui frame live.
-- **Sicurezza**:
-  - **Modalità Conferma (default)** con anteprima ritagliata e mirino rosso sul punto esatto del clic (`Enter` approva, `Esc` rifiuta).
-  - **Termina Sessione** in topbar per chiudere in un clic connessione, schermo e microfono.
-  - **Stop Emergenza** (`Shift+Esc`) + PyAutoGUI failsafe (mouse nell'angolo dello schermo).
-- **Interfaccia Gemini Light / Dark**: default **Sistema** (`prefers-color-scheme`) con switch manuale.
+- **3-Tier Click Precision**:
+  1. Direct launch for apps, URLs, and Desktop items (`desktop_open_app_or_url`).
+  2. **Windows UI Automation** (`desktop_list_elements` / `desktop_click_element`) covering the active window, Desktop icons, and taskbar.
+  3. **High-Res Vision Grounding** (`desktop_locate_and_click` using `gemini-flash-lite-latest` and `box_2d`) + optional `0..1000` coordinate grid overlay on live frames.
+- **Safety Controls**:
+  - **Confirm Mode (default)** with a cropped red-crosshair target preview before every click (`Enter` to approve, `Esc` to reject).
+  - **End Session** button in the top bar to disconnect Live, stop screen sharing, and mute the mic in one click.
+  - **Emergency Stop** (`Shift+Esc`) + PyAutoGUI failsafe (move mouse to a screen corner).
+- **Gemini Light / Dark & EN / IT**:
+  - Defaults to **System** theme (`prefers-color-scheme`) with manual **Light** / **Dark** toggle.
+  - Defaults to **English (`EN`)** with an instant **`EN / IT`** language switcher for both the UI and Gemini Live's spoken language.

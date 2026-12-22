@@ -3,13 +3,204 @@
 
   const THEME_STORAGE_KEY = "livegravity-theme";
   const GRID_STORAGE_KEY = "livegravity-grid";
+  const LANG_STORAGE_KEY = "livegravity-lang";
   const PREFIX_AUDIO = 0x01;
   const PREFIX_VIDEO = 0x02;
   const systemThemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
+  const I18N = {
+    en: {
+      safety_mode_tip: "Action safety mode",
+      safety_confirm: "Confirm",
+      safety_auto: "Auto",
+      lang_tip: "Interface & voice language",
+      theme_tip: "Interface theme",
+      theme_system: "System",
+      theme_light: "Light",
+      theme_dark: "Dark",
+      settings: "Settings",
+      end_session: "End Session",
+      end_session_tip: "Disconnect Live, stop screen share and mic",
+      emergency_stop: "Emergency Stop",
+      emergency_stop_tip: "Immediately abort running actions or agy tasks (Shift+Esc)",
+      panel_vision: "Live Vision & Voice",
+      viewport_empty: "No active screen share.<br />Click <strong>Share Screen</strong> to stream your view to LiveGravity.",
+      viewport_note: "Share your entire primary monitor to keep UIA clicks and visual grounding accurately aligned.",
+      connect_live: "Connect Live",
+      disconnect: "Disconnect",
+      cancel: "Cancel",
+      share_screen: "Share Screen",
+      stop_screen: "Stop Screen",
+      send_frame: "Send Frame",
+      mic_on: "Mic ON",
+      mic_off: "Mic OFF",
+      mic_level: "Microphone level",
+      grid_on: "Grid 0-1000 ON",
+      grid_off: "Grid 0-1000 OFF",
+      grid_tip: "Overlay 0-1000 coordinate grid on outgoing frames",
+      panel_transcript: "Transcript & Instructions",
+      clear: "Clear",
+      text_placeholder: "Send a silent text instruction to LiveGravity...",
+      send: "Send",
+      approval_title: "Action Approval Required",
+      approve_btn: "Approve [Enter]",
+      reject_btn: "Reject [Esc]",
+      queue_more: "+{n} queued",
+      panel_actions: "Desktop & Antigravity Actions",
+      test_dpi: "DPI Check",
+      col_time: "Time",
+      col_tool: "Tool",
+      col_params: "Parameters",
+      col_status: "Status",
+      col_duration: "Duration",
+      table_empty: "No actions executed in this session.",
+      detail_title: "Details / Live Antigravity Output",
+      detail_empty: "Select a row to inspect parameters, results, or live Antigravity NDJSON output.",
+      log_cleared: "Log cleared.",
+      modal_title: "LiveGravity Settings (.env)",
+      key_placeholder: "Paste new key (leave blank to keep current)",
+      show: "Show",
+      hide: "Hide",
+      key_configured: "Key status: configured ({masked})",
+      key_missing: "Key status: missing — paste it here or in .env",
+      lbl_model: "Gemini Live Model",
+      check_models: "Check API Models",
+      model_hint: "Use \"Check API Models\" to list Live models enabled on your key.",
+      lbl_voice: "Preset Voice",
+      lbl_workspace: "Antigravity Workspace Folder (optional)",
+      workspace_placeholder: "e.g. C:\\Users\\you\\Projects\\MyApp",
+      lbl_safety: "Default Safety Mode",
+      opt_confirm: "Manual confirmation for desktop / agy actions",
+      opt_auto: "Automatic (execute immediately without confirmation)",
+      save_env: "Save to .env",
+      role_user: "YOU",
+      role_model: "LIVE",
+      role_sys: "SYS",
+      toast_status_err: "Status load error: {msg}",
+      toast_screen_started: "Screen sharing started.",
+      toast_screen_err: "Screen share cancelled/error: {msg}",
+      toast_mic_on: "Microphone active (16kHz PCM + AEC).",
+      toast_mic_err: "Microphone error: {msg}",
+      toast_key_needed: "Configure GEMINI_API_KEY before connecting.",
+      toast_live_ok: "Connected to Gemini Live.",
+      toast_ws_err: "WebSocket connection error.",
+      toast_session_ended: "Session ended.",
+      toast_emergency: "EMERGENCY STOP executed ({n} sessions stopped).",
+      toast_emergency_err: "Emergency stop error: {msg}",
+      toast_safety_set: "Safety mode set to {mode}.",
+      toast_safety_err: "Safety update error: {msg}",
+      toast_dpi_ok: "Monitor detected: {w}x{h}",
+      toast_dpi_err: "DPI check failed: {msg}",
+      toast_models_ok: "Found {n} compatible Live models.",
+      toast_models_err: "Model check failed: {msg}",
+      toast_saved: "Configuration saved to .env.",
+      toast_save_err: "Save error: {msg}",
+      toast_lang_set: "Language switched to English. Reconnect Live to apply to voice.",
+      sys_ws_open: "WebSocket open, connecting to Gemini Live...",
+      sys_live_ready: "Live session active ({model} / {voice}).",
+      sys_interrupted: "[Interrupted by user]",
+      sys_closed: "Session closed (code {code}).",
+      sys_error: "ERROR: {msg}",
+    },
+    it: {
+      safety_mode_tip: "Modalità di sicurezza azioni",
+      safety_confirm: "Conferma",
+      safety_auto: "Auto",
+      lang_tip: "Lingua interfaccia e voce",
+      theme_tip: "Tema interfaccia",
+      theme_system: "Sistema",
+      theme_light: "Light",
+      theme_dark: "Dark",
+      settings: "Impostazioni",
+      end_session: "Termina Sessione",
+      end_session_tip: "Disconnette Live, spegne schermo e microfono",
+      emergency_stop: "Stop Emergenza",
+      emergency_stop_tip: "Tronca subito azioni o task agy (Shift+Esc)",
+      panel_vision: "Visione & Voce Live",
+      viewport_empty: "Nessuna condivisione attiva.<br />Premi <strong>Condividi Schermo</strong> per inviare la vista a LiveGravity.",
+      viewport_note: "Condividi lo schermo intero del monitor primario per allineare correttamente clic UIA e grounding visivo.",
+      connect_live: "Connetti Live",
+      disconnect: "Disconnetti",
+      cancel: "Annulla",
+      share_screen: "Condividi Schermo",
+      stop_screen: "Stop Schermo",
+      send_frame: "Invia Frame",
+      mic_on: "Mic ON",
+      mic_off: "Mic OFF",
+      mic_level: "Livello microfono",
+      grid_on: "Griglia 0-1000 ON",
+      grid_off: "Griglia 0-1000 OFF",
+      grid_tip: "Sovrappone griglia coordinate 0-1000 sui frame inviati",
+      panel_transcript: "Trascrizione & Istruzioni",
+      clear: "Pulisci",
+      text_placeholder: "Scrivi un'istruzione silenziosa a LiveGravity...",
+      send: "Invia",
+      approval_title: "Richiesta Approvazione Azione",
+      approve_btn: "Approva [Enter]",
+      reject_btn: "Rifiuta [Esc]",
+      queue_more: "+{n} in coda",
+      panel_actions: "Azioni Desktop & Antigravity",
+      test_dpi: "Test DPI",
+      col_time: "Ora",
+      col_tool: "Tool",
+      col_params: "Parametri",
+      col_status: "Stato",
+      col_duration: "Durata",
+      table_empty: "Nessuna azione eseguita in questa sessione.",
+      detail_title: "Dettaglio / Output Live Antigravity",
+      detail_empty: "Seleziona una riga per ispezionare parametri, esito o stream NDJSON di Antigravity.",
+      log_cleared: "Log svuotato.",
+      modal_title: "Impostazioni LiveGravity (.env)",
+      key_placeholder: "Incolla nuova chiave (lascia vuoto per mantenere)",
+      show: "Mostra",
+      hide: "Nascondi",
+      key_configured: "Stato chiave: configurata ({masked})",
+      key_missing: "Stato chiave: mancante — inseriscila qui o in .env",
+      lbl_model: "Modello Gemini Live",
+      check_models: "Verifica Modelli API",
+      model_hint: "Usa \"Verifica Modelli API\" per leggere i modelli Live abilitati sulla tua chiave.",
+      lbl_voice: "Voce Predefinita",
+      lbl_workspace: "Cartella Workspace Antigravity (opzionale)",
+      workspace_placeholder: "es. C:\\Users\\tuo\\Progetti\\MyApp",
+      lbl_safety: "Modalità Sicurezza Predefinita",
+      opt_confirm: "Conferma manuale per azioni desktop / agy",
+      opt_auto: "Automatica (esegui subito senza conferma)",
+      save_env: "Salva su .env",
+      role_user: "TU",
+      role_model: "LIVE",
+      role_sys: "SYS",
+      toast_status_err: "Errore caricamento stato: {msg}",
+      toast_screen_started: "Condivisione schermo avviata.",
+      toast_screen_err: "Condivisione schermo annullata/errore: {msg}",
+      toast_mic_on: "Microfono attivo (PCM 16kHz + AEC).",
+      toast_mic_err: "Errore microfono: {msg}",
+      toast_key_needed: "Configura GEMINI_API_KEY prima di connetterti.",
+      toast_live_ok: "Connesso a Gemini Live.",
+      toast_ws_err: "Errore connessione WebSocket.",
+      toast_session_ended: "Sessione terminata.",
+      toast_emergency: "STOP EMERGENZA eseguito ({n} sessioni arrestate).",
+      toast_emergency_err: "Errore arresto emergenza: {msg}",
+      toast_safety_set: "Sicurezza impostata su {mode}.",
+      toast_safety_err: "Errore aggiornamento sicurezza: {msg}",
+      toast_dpi_ok: "Monitor rilevato: {w}x{h}",
+      toast_dpi_err: "Test DPI fallito: {msg}",
+      toast_models_ok: "Trovati {n} modelli Live compatibili.",
+      toast_models_err: "Verifica modelli fallita: {msg}",
+      toast_saved: "Configurazione salvata in .env.",
+      toast_save_err: "Errore salvataggio: {msg}",
+      toast_lang_set: "Lingua impostata su Italiano. Riconnetti Live per applicarla alla voce.",
+      sys_ws_open: "WebSocket aperto, connessione a Gemini Live...",
+      sys_live_ready: "Sessione Live attiva ({model} / {voice}).",
+      sys_interrupted: "[Interrotto dall'utente]",
+      sys_closed: "Sessione chiusa (code {code}).",
+      sys_error: "ERRORE: {msg}",
+    },
+  };
+
   const state = {
     ws: null,
     wsStatus: "offline",
+    lang: localStorage.getItem(LANG_STORAGE_KEY) === "it" ? "it" : "en",
     themePref: "system",
     safetyMode: "confirm",
     gridEnabled: localStorage.getItem(GRID_STORAGE_KEY) !== "0",
@@ -44,6 +235,7 @@
     modelLabel: document.getElementById("modelLabel"),
     safetyConfirmBtn: document.getElementById("safetyConfirmBtn"),
     safetyAutoBtn: document.getElementById("safetyAutoBtn"),
+    langBtns: Array.from(document.querySelectorAll(".lang-btn")),
     themeBtns: Array.from(document.querySelectorAll(".theme-btn")),
     openSettingsBtn: document.getElementById("openSettingsBtn"),
     endSessionBtn: document.getElementById("endSessionBtn"),
@@ -95,8 +287,60 @@
     toastStack: document.getElementById("toastStack"),
   };
 
+  function t(key, vars = {}) {
+    const table = I18N[state.lang] || I18N.en;
+    let str = table[key] ?? I18N.en[key] ?? key;
+    Object.entries(vars).forEach(([k, v]) => {
+      str = str.replaceAll(`{${k}}`, String(v));
+    });
+    return str;
+  }
+
+  function applyLanguage(lang, persist = true) {
+    state.lang = lang === "it" ? "it" : "en";
+    document.documentElement.lang = state.lang;
+    if (persist) {
+      localStorage.setItem(LANG_STORAGE_KEY, state.lang);
+    }
+
+    el.langBtns.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.langTarget === state.lang);
+    });
+
+    document.querySelectorAll("[data-i18n]").forEach((node) => {
+      node.textContent = t(node.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-html]").forEach((node) => {
+      node.innerHTML = t(node.dataset.i18nHtml);
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
+      node.placeholder = t(node.dataset.i18nPlaceholder);
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+      node.title = t(node.dataset.i18nTitle);
+    });
+
+    // Update dynamic stateful labels
+    setConnStatus(state.wsStatus);
+    el.shareScreenBtn.textContent = state.screenStream ? t("stop_screen") : t("share_screen");
+    el.micBtn.textContent = state.micEnabled ? t("mic_on") : t("mic_off");
+    updateGridButtonUi();
+    el.toggleKeyBtn.textContent = el.cfgApiKey.type === "password" ? t("show") : t("hide");
+    if (state.config) {
+      el.cfgApiKeyHint.textContent = state.config.has_api_key
+        ? t("key_configured", { masked: state.config.api_key_masked })
+        : t("key_missing");
+    }
+    if (state.toolLogs.length === 0) {
+      renderToolTable();
+      el.detailTitle.textContent = t("detail_title");
+      el.detailContent.textContent = t("detail_empty");
+    }
+    renderApprovalBanner();
+  }
+
   function timeNow() {
-    return new Date().toLocaleTimeString("it-IT", { hour12: false });
+    return new Date().toLocaleTimeString(state.lang === "it" ? "it-IT" : "en-US", { hour12: false });
   }
 
   function showToast(message, kind = "ok", timeoutMs = 4200) {
@@ -150,14 +394,14 @@
     const label = status.toUpperCase();
     if (status === "live") {
       el.connBadge.classList.add("badge-live");
-      el.connectBtn.textContent = "Disconnetti";
+      el.connectBtn.textContent = t("disconnect");
       el.sendTextBtn.disabled = false;
     } else if (status === "connecting") {
       el.connBadge.classList.add("badge-connecting");
-      el.connectBtn.textContent = "Annulla";
+      el.connectBtn.textContent = t("cancel");
       el.sendTextBtn.disabled = true;
     } else {
-      el.connectBtn.textContent = "Connetti Live";
+      el.connectBtn.textContent = t("connect_live");
       el.sendTextBtn.disabled = true;
     }
     el.connBadge.innerHTML = `<span class="badge-dot"></span>${label}`;
@@ -207,6 +451,10 @@
     }
     setSafetyUi(status.safety_mode);
 
+    if (!localStorage.getItem(LANG_STORAGE_KEY) && status.language) {
+      applyLanguage(status.language, false);
+    }
+
     populateModelSuggestions(status.preset_models);
     el.cfgVoice.innerHTML = "";
     (status.preset_voices || ["Kore"]).forEach((v) => {
@@ -221,8 +469,8 @@
     el.cfgWorkspace.value = status.agy_workspace || "";
     el.cfgSafety.value = status.safety_mode || "confirm";
     el.cfgApiKeyHint.textContent = status.has_api_key
-      ? `Stato chiave: configurata (${status.api_key_masked})`
-      : "Stato chiave: mancante — inseriscila qui o in .env";
+      ? t("key_configured", { masked: status.api_key_masked })
+      : t("key_missing");
   }
 
   async function refreshStatus() {
@@ -230,7 +478,7 @@
       const status = await apiFetch("/api/status");
       applyStatus(status);
     } catch (err) {
-      showToast(`Errore caricamento stato: ${err.message}`, "error");
+      showToast(t("toast_status_err", { msg: err.message }), "error");
     }
   }
 
@@ -251,7 +499,7 @@
     row.dataset.role = role;
     const roleEl = document.createElement("span");
     roleEl.className = `transcript-role ${role}`;
-    roleEl.textContent = role === "user" ? "TU" : role === "model" ? "LIVE" : "SYS";
+    roleEl.textContent = role === "user" ? t("role_user") : role === "model" ? t("role_model") : t("role_sys");
     const textEl = document.createElement("span");
     textEl.className = "transcript-text";
     textEl.textContent = clean;
@@ -300,7 +548,7 @@
   function renderToolTable() {
     if (state.toolLogs.length === 0) {
       el.toolTableBody.innerHTML =
-        '<tr><td colspan="5" class="empty-cell">Nessuna azione eseguita in questa sessione.</td></tr>';
+        `<tr><td colspan="5" class="empty-cell">${t("table_empty")}</td></tr>`;
       return;
     }
     el.toolTableBody.innerHTML = "";
@@ -383,7 +631,7 @@
     }
 
     el.approvalQueueHint.textContent =
-      state.approvalQueue.length > 1 ? `+${state.approvalQueue.length - 1} in coda` : "";
+      state.approvalQueue.length > 1 ? t("queue_more", { n: state.approvalQueue.length - 1 }) : "";
   }
 
   function sendApprovalDecision(approved) {
@@ -401,7 +649,6 @@
     }
   }
 
-  // Gapless 24kHz PCM playback
   function ensurePlaybackContext() {
     if (!state.playCtx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -442,9 +689,7 @@
 
   function flushAudioPlayback() {
     state.activeAudioNodes.forEach((node) => {
-      try {
-        node.stop();
-      } catch (_) {}
+      try { node.stop(); } catch (_) {}
     });
     state.activeAudioNodes.clear();
     state.nextPlayTime = 0;
@@ -462,7 +707,7 @@
   function drawCoordinateGrid(ctx, w, h) {
     ctx.save();
     ctx.lineWidth = 1;
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.32)";
+    ctx.strokeStyle = "rgba(26, 115, 232, 0.34)";
     ctx.font = "600 11px Consolas, monospace";
     ctx.textBaseline = "top";
 
@@ -481,11 +726,10 @@
       ctx.lineTo(w, gy);
       ctx.stroke();
 
-      // Compact edge labels with dark pill background for readability
-      ctx.fillStyle = "rgba(9, 10, 12, 0.72)";
+      ctx.fillStyle = "rgba(19, 19, 20, 0.75)";
       ctx.fillRect(gx - 14, 2, 28, 13);
       ctx.fillRect(2, gy - 7, 28, 13);
-      ctx.fillStyle = "#f59e0b";
+      ctx.fillStyle = "#8ab4f8";
       ctx.fillText(String(val), gx - 11, 3);
       ctx.fillText(String(val), 5, gy - 6);
     }
@@ -493,11 +737,10 @@
   }
 
   function updateGridButtonUi() {
-    el.gridToggleBtn.textContent = state.gridEnabled ? "Griglia 0-1000 ON" : "Griglia 0-1000 OFF";
+    el.gridToggleBtn.textContent = state.gridEnabled ? t("grid_on") : t("grid_off");
     el.gridToggleBtn.classList.toggle("btn-active", state.gridEnabled);
   }
 
-  // Screen capture
   function captureAndSendFrame() {
     if (!state.screenStream || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
     const video = el.screenVideo;
@@ -561,7 +804,7 @@
       el.screenVideo.srcObject = stream;
       el.screenVideo.classList.add("active");
       el.viewportEmpty.style.display = "none";
-      el.shareScreenBtn.textContent = "Stop Schermo";
+      el.shareScreenBtn.textContent = t("stop_screen");
       el.shareScreenBtn.classList.add("btn-active");
 
       const track = stream.getVideoTracks()[0];
@@ -572,9 +815,9 @@
       restartFrameLoop();
       updateSendFrameButton();
       captureAndSendFrame();
-      showToast("Condivisione schermo avviata.", "ok");
+      showToast(t("toast_screen_started"), "ok");
     } catch (err) {
-      showToast(`Condivisione schermo annullata/errore: ${err.message}`, "warn");
+      showToast(t("toast_screen_err", { msg: err.message }), "warn");
     }
   }
 
@@ -584,20 +827,19 @@
       state.frameTimer = null;
     }
     if (state.screenStream) {
-      state.screenStream.getTracks().forEach((t) => t.stop());
+      state.screenStream.getTracks().forEach((tr) => tr.stop());
       state.screenStream = null;
     }
     el.screenVideo.srcObject = null;
     el.screenVideo.classList.remove("active");
     el.viewportEmpty.style.display = "block";
     el.viewportHud.textContent = "IDLE · COORDS 0-1000";
-    el.shareScreenBtn.textContent = "Condividi Schermo";
+    el.shareScreenBtn.textContent = t("share_screen");
     el.shareScreenBtn.classList.remove("btn-active");
     el.telFps.textContent = "0.0";
     updateSendFrameButton();
   }
 
-  // Microphone capture via AudioWorklet
   async function toggleMic() {
     if (state.micEnabled) {
       stopMic();
@@ -634,18 +876,18 @@
       state.micSource = source;
       state.micNode = node;
       state.micEnabled = true;
-      el.micBtn.textContent = "Mic ON";
+      el.micBtn.textContent = t("mic_on");
       el.micBtn.classList.add("btn-active");
       updateSessionControls();
-      showToast("Microfono attivo (PCM 16kHz + AEC).", "ok");
+      showToast(t("toast_mic_on"), "ok");
     } catch (err) {
-      showToast(`Errore microfono: ${err.message}`, "error");
+      showToast(t("toast_mic_err", { msg: err.message }), "error");
     }
   }
 
   function stopMic() {
     state.micEnabled = false;
-    el.micBtn.textContent = "Mic OFF";
+    el.micBtn.textContent = t("mic_off");
     el.micBtn.classList.remove("btn-active");
     el.micMeterFill.style.width = "0%";
     if (state.micNode) {
@@ -661,20 +903,19 @@
       state.micCtx = null;
     }
     if (state.micStream) {
-      state.micStream.getTracks().forEach((t) => t.stop());
+      state.micStream.getTracks().forEach((tr) => tr.stop());
       state.micStream = null;
     }
     updateSessionControls();
   }
 
-  // WebSocket Live Bridge
   function connectLive() {
     if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
       disconnectLive();
       return;
     }
     if (state.config && !state.config.has_api_key) {
-      showToast("Configura GEMINI_API_KEY prima di connetterti.", "warn");
+      showToast(t("toast_key_needed"), "warn");
       openSettingsModal();
       return;
     }
@@ -687,7 +928,7 @@
     state.ws = ws;
 
     ws.addEventListener("open", () => {
-      appendTranscript("sys", "WebSocket aperto, connessione a Gemini Live...");
+      appendTranscript("sys", t("sys_ws_open"));
     });
 
     ws.addEventListener("message", (event) => {
@@ -709,8 +950,8 @@
       switch (msg.type) {
         case "ready":
           setConnStatus("live");
-          appendTranscript("sys", `Sessione Live attiva (${msg.model} / ${msg.voice}).`);
-          showToast("Connesso a Gemini Live.", "ok");
+          appendTranscript("sys", t("sys_live_ready", { model: msg.model, voice: msg.voice }));
+          showToast(t("toast_live_ok"), "ok");
           if (state.screenStream) captureAndSendFrame();
           break;
         case "transcript":
@@ -725,7 +966,7 @@
         case "interrupted":
           flushAudioPlayback();
           sealTranscriptTurn();
-          appendTranscript("sys", "[Interrotto dall'utente]");
+          appendTranscript("sys", t("sys_interrupted"));
           break;
         case "approval_request":
           state.approvalQueue.push({
@@ -754,8 +995,8 @@
           setSafetyUi(msg.mode);
           break;
         case "error":
-          showToast(msg.message || "Errore sessione Live.", "error", 7000);
-          appendTranscript("sys", `ERRORE: ${msg.message || "unknown"}`);
+          showToast(msg.message || "Live session error.", "error", 7000);
+          appendTranscript("sys", t("sys_error", { msg: msg.message || "unknown" }));
           break;
         default:
           break;
@@ -771,11 +1012,11 @@
       if (ev.code === 4001) {
         openSettingsModal();
       }
-      appendTranscript("sys", `Sessione chiusa (code ${ev.code}).`);
+      appendTranscript("sys", t("sys_closed", { code: ev.code }));
     });
 
     ws.addEventListener("error", () => {
-      showToast("Errore connessione WebSocket.", "error");
+      showToast(t("toast_ws_err"), "error");
     });
   }
 
@@ -794,7 +1035,7 @@
     stopMic();
     state.approvalQueue = [];
     renderApprovalBanner();
-    showToast("Sessione terminata.", "ok");
+    showToast(t("toast_session_ended"), "ok");
   }
 
   async function triggerEmergencyStop() {
@@ -806,9 +1047,9 @@
     }
     try {
       const res = await apiFetch("/api/emergency-stop", { method: "POST" });
-      showToast(`STOP EMERGENZA eseguito (${res.stopped_sessions} sessioni arrestate).`, "error");
+      showToast(t("toast_emergency", { n: res.stopped_sessions }), "error");
     } catch (err) {
-      showToast(`Errore arresto emergenza: ${err.message}`, "error");
+      showToast(t("toast_emergency_err", { msg: err.message }), "error");
     }
     disconnectLive();
   }
@@ -824,18 +1065,29 @@
         body: JSON.stringify({ safety_mode: mode }),
       });
       applyStatus(updated);
-      showToast(`Sicurezza impostata su ${mode.toUpperCase()}.`, "ok");
+      showToast(t("toast_safety_set", { mode: mode.toUpperCase() }), "ok");
     } catch (err) {
-      showToast(`Errore aggiornamento sicurezza: ${err.message}`, "error");
+      showToast(t("toast_safety_err", { msg: err.message }), "error");
     }
   }
 
-  // Settings Modal with focus trap
+  async function switchLanguage(lang) {
+    applyLanguage(lang, true);
+    try {
+      const updated = await apiFetch("/api/config", {
+        method: "POST",
+        body: JSON.stringify({ language: state.lang }),
+      });
+      applyStatus(updated);
+      showToast(t("toast_lang_set"), "ok");
+    } catch (_) {}
+  }
+
   function openSettingsModal() {
     state.lastFocusBeforeModal = document.activeElement;
     el.cfgApiKey.value = "";
     el.cfgApiKey.type = "password";
-    el.toggleKeyBtn.textContent = "Mostra";
+    el.toggleKeyBtn.textContent = t("show");
     el.settingsModal.classList.add("open");
     el.cfgApiKey.focus();
   }
@@ -850,7 +1102,7 @@
   function trapModalFocus(ev) {
     if (!el.settingsModal.classList.contains("open") || ev.key !== "Tab") return;
     const focusables = el.settingsModal.querySelectorAll(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled)'
+      "button:not(:disabled), input:not(:disabled), select:not(:disabled)"
     );
     if (focusables.length === 0) return;
     const first = focusables[0];
@@ -867,6 +1119,10 @@
   // Event bindings
   el.themeBtns.forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.themeTarget));
+  });
+
+  el.langBtns.forEach((btn) => {
+    btn.addEventListener("click", () => switchLanguage(btn.dataset.langTarget));
   });
 
   el.safetyConfirmBtn.addEventListener("click", () => changeSafetyMode("confirm"));
@@ -896,9 +1152,9 @@
     state.toolLogMap.clear();
     state.selectedCallId = null;
     renderToolTable();
-    el.detailTitle.textContent = "Dettaglio / Output Live Antigravity";
+    el.detailTitle.textContent = t("detail_title");
     el.detailStatus.textContent = "--";
-    el.detailContent.textContent = "Log svuotato.";
+    el.detailContent.textContent = t("log_cleared");
   });
 
   el.testDesktopBtn.addEventListener("click", async () => {
@@ -908,9 +1164,9 @@
       el.detailTitle.textContent = "Desktop DPI Check";
       el.detailStatus.textContent = "OK";
       el.detailContent.textContent = JSON.stringify(info, null, 2);
-      showToast(`Monitor rilevato: ${info.width}x${info.height}`, "ok");
+      showToast(t("toast_dpi_ok", { w: info.width, h: info.height }), "ok");
     } catch (err) {
-      showToast(`Test DPI fallito: ${err.message}`, "error");
+      showToast(t("toast_dpi_err", { msg: err.message }), "error");
     }
   });
 
@@ -935,7 +1191,7 @@
   el.toggleKeyBtn.addEventListener("click", () => {
     const isPwd = el.cfgApiKey.type === "password";
     el.cfgApiKey.type = isPwd ? "text" : "password";
-    el.toggleKeyBtn.textContent = isPwd ? "Nascondi" : "Mostra";
+    el.toggleKeyBtn.textContent = isPwd ? t("hide") : t("show");
   });
 
   el.refreshModelsBtn.addEventListener("click", async () => {
@@ -943,9 +1199,9 @@
     try {
       const data = await apiFetch("/api/models");
       populateModelSuggestions(data.models || []);
-      showToast(`Trovati ${(data.models || []).length} modelli Live compatibili.`, "ok");
+      showToast(t("toast_models_ok", { n: (data.models || []).length }), "ok");
     } catch (err) {
-      showToast(`Verifica modelli fallita: ${err.message}`, "error");
+      showToast(t("toast_models_err", { msg: err.message }), "error");
     } finally {
       el.refreshModelsBtn.disabled = false;
     }
@@ -958,6 +1214,7 @@
       const payload = {
         gemini_live_model: el.cfgModel.value.trim() || "gemini-live-1",
         gemini_voice: el.cfgVoice.value,
+        language: state.lang,
         agy_workspace: el.cfgWorkspace.value.trim(),
         safety_mode: el.cfgSafety.value,
       };
@@ -970,9 +1227,9 @@
       });
       applyStatus(updated);
       closeSettingsModal();
-      showToast("Configurazione salvata in .env.", "ok");
+      showToast(t("toast_saved"), "ok");
     } catch (err) {
-      showToast(`Errore salvataggio: ${err.message}`, "error");
+      showToast(t("toast_save_err", { msg: err.message }), "error");
     } finally {
       el.saveSettingsBtn.disabled = false;
     }
@@ -1011,7 +1268,7 @@
 
   // Init
   applyTheme(localStorage.getItem(THEME_STORAGE_KEY) || "system");
-  updateGridButtonUi();
+  applyLanguage(state.lang, false);
   updateSessionControls();
   refreshStatus();
 })();

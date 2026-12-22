@@ -230,12 +230,13 @@ def test_fastapi_routes(tmp_path: Path) -> None:
 
     r_save = client.post(
         "/api/config",
-        json={"gemini_api_key": "TESTKEY_SuperSecret9876", "safety_mode": "confirm"},
+        json={"gemini_api_key": "TESTKEY_SuperSecret9876", "safety_mode": "confirm", "language": "it"},
     )
     assert r_save.status_code == 200
     data = r_save.json()
     assert data["has_api_key"] is True
     assert data["api_key_masked"] == "TEST...9876"
+    assert data["language"] == "it"
     assert "TESTKEY_SuperSecret9876" not in r_save.text
 
     r_status = client.get("/api/status")

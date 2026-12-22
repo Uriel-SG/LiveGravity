@@ -27,6 +27,7 @@ PRESET_VOICES: list[str] = [
 ]
 
 SafetyMode = Literal["confirm", "auto"]
+LanguageCode = Literal["en", "it"]
 
 
 class AppSettings(BaseModel):
@@ -34,6 +35,7 @@ class AppSettings(BaseModel):
     gemini_live_model: str = "gemini-live-1"
     gemini_grounding_model: str = "gemini-flash-lite-latest"
     gemini_voice: str = "Kore"
+    language: LanguageCode = "en"
     agy_workspace: str = ""
     safety_mode: SafetyMode = "confirm"
     host: str = "127.0.0.1"
@@ -64,6 +66,9 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
     raw_safety = _get("SAFETY_MODE", "confirm").lower()
     safety_mode: SafetyMode = "auto" if raw_safety == "auto" else "confirm"
 
+    raw_lang = _get("APP_LANGUAGE", "en").lower()
+    language: LanguageCode = "it" if raw_lang == "it" else "en"
+
     raw_port = _get("PORT", "8765")
     try:
         port = int(raw_port)
@@ -75,6 +80,7 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         gemini_live_model=_get("GEMINI_LIVE_MODEL", "gemini-live-1") or "gemini-live-1",
         gemini_grounding_model=_get("GEMINI_GROUNDING_MODEL", "gemini-flash-lite-latest") or "gemini-flash-lite-latest",
         gemini_voice=_get("GEMINI_VOICE", "Kore") or "Kore",
+        language=language,
         agy_workspace=_get("AGY_WORKSPACE", ""),
         safety_mode=safety_mode,
         host=_get("HOST", "127.0.0.1") or "127.0.0.1",
@@ -93,6 +99,7 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
         "gemini_live_model": "GEMINI_LIVE_MODEL",
         "gemini_grounding_model": "GEMINI_GROUNDING_MODEL",
         "gemini_voice": "GEMINI_VOICE",
+        "language": "APP_LANGUAGE",
         "agy_workspace": "AGY_WORKSPACE",
         "safety_mode": "SAFETY_MODE",
         "host": "HOST",
@@ -108,6 +115,8 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
             continue
         if field_name == "safety_mode":
             value = "auto" if value.lower() == "auto" else "confirm"
+        if field_name == "language":
+            value = "it" if value.lower() == "it" else "en"
         set_key(str(target), env_name, value, quote_mode="never")
 
     return load_settings(target)
