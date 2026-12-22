@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="it" data-resolved-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LiveGravity</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png" />
+  <link rel="shortcut icon" href="/static/favicon.ico" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <img class="brand-icon" src="/static/favicon.png" alt="LiveGravity" width="22" height="22" />
+          <span>LiveGravity</span>
+          <span class="brand-sub">Gemini Live + Antigravity</span>
+        </div>
+        <span id="connBadge" class="badge"><span class="badge-dot"></span>OFFLINE</span>
+      </div>
+
+      <div class="topbar-center">
+        <div class="telemetry-strip tabular">
+          <span class="telemetry-item">FPS <strong id="telFps">0.0</strong></span>
+          <span class="telemetry-item">FRAME <strong id="telFrame">--</strong></span>
+          <span class="telemetry-item">SCREEN <strong id="telScreen">--</strong></span>
+          <span class="telemetry-item">AGY <strong id="telAgy">--</strong></span>
+          <span class="telemetry-item">KEY <strong id="telKey">--</strong></span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="seg-group" title="Modalità di sicurezza azioni">
+          <button id="safetyConfirmBtn" class="seg-btn active" type="button">Conferma</button>
+          <button id="safetyAutoBtn" class="seg-btn" type="button">Auto</button>
+        </div>
+
+        <div class="seg-group" title="Tema interfaccia">
+          <button class="seg-btn theme-btn active" data-theme-target="system" type="button">Sistema</button>
+          <button class="seg-btn theme-btn" data-theme-target="light" type="button">Light</button>
+          <button class="seg-btn theme-btn" data-theme-target="dark" type="button">Dark</button>
+        </div>
+
+        <button id="openSettingsBtn" class="btn btn-xs" type="button">Impostazioni</button>
+        <button id="endSessionBtn" class="btn btn-xs" type="button" disabled title="Disconnette Live, spegne schermo e microfono">Termina Sessione</button>
+        <button id="emergencyStopBtn" class="btn btn-xs btn-danger" type="button" title="Tronca subito azioni o task agy (Shift+Esc)">Stop Emergenza</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="column column-left">
+        <div class="panel panel-vision">
+          <div class="panel-header">
+            <span>Visione &amp; Voce Live</span>
+            <span id="modelLabel" class="mono tabular">--</span>
+          </div>
+          <div class="panel-body">
+            <div class="viewport-wrap">
+              <video id="screenVideo" class="viewport-video" autoplay muted playsinline></video>
+              <div id="viewportEmpty" class="viewport-empty">
+                Nessuna condivisione attiva.<br />
+                Premi <strong>Condividi Schermo</strong> per inviare la vista a LiveGravity.
+              </div>
+              <div id="viewportHud" class="viewport-hud tabular">IDLE · COORDS 0-1000</div>
+            </div>
+            <p class="viewport-note">
+              Condividi lo schermo intero del monitor primario per allineare correttamente clic UIA e grounding visivo.
+            </p>
+
+            <div class="control-strip">
+              <button id="connectBtn" class="btn btn-primary" type="button">Connetti Live</button>
+              <button id="shareScreenBtn" class="btn" type="button">Condividi Schermo</button>
+              <button id="sendFrameBtn" class="btn" type="button" disabled>Invia Frame</button>
+              <button id="micBtn" class="btn" type="button">Mic OFF</button>
+              <div class="mic-meter" title="Livello microfono">
+                <div id="micMeterFill" class="mic-meter-fill"></div>
+              </div>
+              <select id="fpsSelect" class="select-inline tabular" aria-label="FPS cattura schermo">
+                <option value="0.5">0.5 FPS</option>
+                <option value="1" selected>1.0 FPS</option>
+                <option value="2">2.0 FPS</option>
+              </select>
+              <button id="gridToggleBtn" class="btn btn-active" type="button" title="Sovrappone griglia coordinate 0-1000 sui frame inviati">Griglia 0-1000 ON</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel panel-grow">
+          <div class="panel-header">
+            <span>Trascrizione &amp; Istruzioni</span>
+            <button id="clearTranscriptBtn" class="btn btn-xs" type="button">Pulisci</button>
+          </div>
+          <div id="transcriptLog" class="transcript-log"></div>
+          <form id="textForm" class="chat-form">
+            <input
+              id="textInput"
+              class="input"
+              type="text"
+              placeholder="Scrivi un'istruzione silenziosa a LiveGravity..."
+              autocomplete="off"
+            />
+            <button id="sendTextBtn" class="btn btn-accent" type="submit" disabled>Invia</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="column column-right">
+        <div id="approvalBanner" class="approval-banner" role="alertdialog" aria-labelledby="approvalTitle">
+          <div class="approval-head">
+            <span id="approvalTitle" class="approval-title">Richiesta Approvazione Azione</span>
+            <span id="approvalToolBadge" class="badge badge-pending">TOOL</span>
+          </div>
+          <div class="approval-body">
+            <div id="approvalPreviewWrap" class="approval-preview-wrap" style="display:none;">
+              <img id="approvalPreviewImg" class="approval-preview-img" alt="Mirino target" />
+              <div id="approvalTargetMeta" class="approval-target-meta mono tabular"></div>
+            </div>
+            <pre id="approvalArgs" class="approval-args"></pre>
+          </div>
+          <div class="approval-actions">
+            <button id="approveBtn" class="btn btn-accent" type="button">Approva [Enter]</button>
+            <button id="rejectBtn" class="btn btn-danger-outline" type="button">Rifiuta [Esc]</button>
+            <span id="approvalQueueHint" class="field-hint mono tabular"></span>
+          </div>
+        </div>
+
+        <div class="panel panel-grow">
+          <div class="panel-header">
+            <span>Azioni Desktop &amp; Antigravity</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button id="testDesktopBtn" class="btn btn-xs" type="button">Test DPI</button>
+              <button id="clearLogBtn" class="btn btn-xs" type="button">Svuota</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:74px;">Ora</th>
+                  <th style="width:176px;">Tool</th>
+                  <th>Parametri</th>
+                  <th style="width:118px;">Stato</th>
+                  <th style="width:74px;text-align:right;">Durata</th>
+                </tr>
+              </thead>
+              <tbody id="toolTableBody">
+                <tr>
+                  <td colspan="5" class="empty-cell">Nessuna azione eseguita in questa sessione.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="detail-drawer">
+            <div class="panel-header">
+              <span id="detailTitle">Dettaglio / Output Live Antigravity</span>
+              <span id="detailStatus" class="mono">--</span>
+            </div>
+            <pre id="detailContent" class="detail-content">Seleziona una riga per ispezionare parametri, esito o stream NDJSON di Antigravity.</pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Custom Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <span id="settingsModalTitle">Impostazioni LiveGravity (.env)</span>
+        <button id="closeSettingsBtn" class="btn btn-xs" type="button">Esc</button>
+      </div>
+      <form id="settingsForm">
+        <div class="modal-body">
+          <div class="field">
+            <label for="cfgApiKey">GEMINI_API_KEY</label>
+            <div class="field-row">
+              <input id="cfgApiKey" class="input mono" type="password" placeholder="Incolla nuova chiave (lascia vuoto per mantenere)" autocomplete="off" />
+              <button id="toggleKeyBtn" class="btn btn-xs" type="button">Mostra</button>
+            </div>
+            <span id="cfgApiKeyHint" class="field-hint mono">Stato chiave: --</span>
+          </div>
+
+          <div class="field">
+            <label for="cfgModel">Modello Gemini Live</label>
+            <div class="field-row">
+              <input id="cfgModel" class="input mono" list="modelSuggestions" type="text" placeholder="gemini-live-1" />
+              <button id="refreshModelsBtn" class="btn btn-xs" type="button">Verifica Modelli API</button>
+            </div>
+            <datalist id="modelSuggestions"></datalist>
+            <span class="field-hint">Usa "Verifica Modelli API" per leggere i modelli Live abilitati sulla tua chiave.</span>
+          </div>
+
+          <div class="field">
+            <label for="cfgVoice">Voce Predefinita</label>
+            <select id="cfgVoice" class="select-inline" style="height:32px;width:100%;"></select>
+          </div>
+
+          <div class="field">
+            <label for="cfgWorkspace">Cartella Workspace Antigravity (opzionale)</label>
+            <input id="cfgWorkspace" class="input mono" type="text" placeholder="es. c:\Users\salva\Documents\Progetto" />
+          </div>
+
+          <div class="field">
+            <label for="cfgSafety">Modalità Sicurezza Predefinita</label>
+            <select id="cfgSafety" class="select-inline" style="height:32px;width:100%;">
+              <option value="confirm">Conferma manuale per azioni desktop / agy</option>
+              <option value="auto">Automatica (esegui subito senza conferma)</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelSettingsBtn" class="btn" type="button">Annulla</button>
+          <button id="saveSettingsBtn" class="btn btn-primary" type="submit">Salva su .env</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

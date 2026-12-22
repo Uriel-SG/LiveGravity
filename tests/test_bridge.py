@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.config import AppSettings, load_settings, mask_api_key, save_settings
+from backend.live_bridge import LiveBridgeSession, build_live_config, build_tool_declarations
+from backend.main import create_app
+from backend.tools import desktop, grounding
+from backend.tools.antigravity import AntigravityRunner
+
+
+def test_mask_api_key() -> None:
+    assert mask_api_key("") == ""
+    assert mask_api_key("short") == "****"
+    assert mask_api_key("TESTKEY_ABCDEF12345678") == "TEST...5678"
+
+
+def test_load_and_save_settings_roundtrip(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    save_settings(
+        {
+            "gemini_api_key": "TESTKEY_1234567890",
+            "gemini_live_model": "gemini-live-1",
+            "gemini_voice": "Puck",
+            "safety_mode": "auto",
+            "agy_workspace": str(tmp_path),
+        },
+        env_file,
+    )
+    loaded = load_settings(env_file)
+    assert loaded.gemini_api_key == "TESTKEY_1234567890"
+    assert loaded.gemini_voice == "Puck"
+    assert loaded.safety_mode == "auto"
+
+    # Blank key must not wipe existing key
+    save_settings({"gemini_api_key": "", "safety_mode": "confirm"}, env_file)
+    reloaded = load_settings(env_file)
+    assert reloaded.gemini_api_key == "TESTKEY_1234567890"
+    assert reloaded.safety_mode == "confirm"
+
+
+def test_norm_to_screen_clamping(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desktop.pyautogui, "size", lambda: (1920, 1080))
+    assert desktop.norm_to_screen(0, 0) == (0, 0)
+    assert desktop.norm_to_screen(1000, 1000) == (1919, 1079)
+    assert desktop.norm_to_screen(-50, 1500) == (0, 1079)
+    assert desktop.norm_to_screen(500, 500) == (960, 540)
+
+
+def test_desktop_hotkey_and_click_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    called: list[tuple[str, tuple]] = []
+    monkeypatch.setattr(desktop.pyautogui, "hotkey", lambda *args: called.append(("hotkey", args)))
+    monkeypatch.setattr(desktop.pyautogui, "press", lambda key: called.append(("press", (key,))))
+    monkeypatch.setattr(desktop.pyautogui, "moveTo", lambda *a, **k: None)
+    monkeypatch.setattr(desktop.pyautogui, "click", lambda *a, **k: None)
+    monkeypatch.setattr(desktop.pyautogui, "size", lambda: (1920, 1080))
+
+    res = desktop.desktop_press_hotkey(["CONTROL", "Escape"])
+    assert res["keys"] == ["ctrl", "esc"]
+    assert called[0] == ("hotkey", ("ctrl", "esc"))
+
+    with pytest.raises(ValueError):
+        desktop.desktop_press_hotkey(["not_a_real_key_xyz"])
+
+    with pytest.raises(ValueError):
+        desktop.desktop_click(100, 100, button="banana")
+
+    with pytest.raises(ValueError):
+        desktop.desktop_click(100, 100, clicks=5)
+
+
+def test_antigravity_build_command_and_ndjson(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    runner = AntigravityRunner(default_workspace=str(tmp_path))
+    monkeypatch.setattr(runner, "agy_path", lambda: r"C:\fake\agy.exe")
+    runner.last_conversation_id = "conv-123"
+
+    cmd = runner.build_command("List files", continue_conversation=True, auto_approve=True)
+    assert cmd[0] == r"C:\fake\agy.exe"
+    assert "-p" in cmd and "List files" in cmd
+    assert "--output-format" in cmd and "stream-json" in cmd
+    assert "--add-dir" in cmd and str(tmp_path) in cmd
+    assert "--conversation" in cmd and "conv-123" in cmd
+    assert "--dangerously-skip-permissions" in cmd
+
+    assert AntigravityRunner.parse_ndjson_line('{"conversation_id":"abc","text":"hi"}') == {
+        "conversation_id": "abc",
+        "text": "hi",
+    }
+    assert AntigravityRunner.parse_ndjson_line("plain log line") == {"type": "log", "text": "plain log line"}
+    assert AntigravityRunner.parse_ndjson_line("   ") is None
+
+
+def test_live_config_and_tool_declarations() -> None:
+    decls = build_tool_declarations()
+    names = {d.name for d in decls}
+    assert "desktop_click" in names
+    assert "desktop_list_elements" in names
+    assert "desktop_click_element" in names
+    assert "desktop_locate_and_click" in names
+    assert "desktop_type_text" in names
+    assert "antigravity_run_task" in names
+    cfg = build_live_config(AppSettings(gemini_api_key="dummy-key-123456", gemini_voice="Kore"))
+    assert cfg.response_modalities == ["AUDIO"]
+    assert cfg.tools is not None and len(cfg.tools) == 1
+
+
+def test_box_2d_center_and_uia_scoring(monkeypatch: pytest.MonkeyPatch) -> None:
+    # box_2d is strictly [ymin, xmin, ymax, xmax]
+    cx, cy = grounding.parse_box_2d_center([100, 200, 300, 600])
+    assert (cx, cy) == (400, 200)
+
+    # Out-of-bounds clamping
+    assert grounding.parse_box_2d_center([-20, 900, 20, 1200]) == (950, 10)
+
+    exact = {"name": "Salva", "type": "Button", "automation_id": "", "interactive": True}
+    partial = {"name": "Salva con nome", "type": "MenuItem", "automation_id": "", "interactive": True}
+    assert desktop.score_uia_match(exact, "salva") > desktop.score_uia_match(partial, "salva")
+
+    clicked: list[tuple[int, int]] = []
+    monkeypatch.setattr(desktop, "_collect_uia_elements", lambda **kwargs: [
+        {"name": "Salva", "type": "Button", "automation_id": "btnSave", "x_px": 512, "y_px": 240, "x_norm": 267, "y_norm": 200, "rect": [480, 220, 544, 260], "interactive": True}
+    ])
+    monkeypatch.setattr(desktop, "desktop_click_px", lambda px, py, **kw: (clicked.append((px, py)) or {"status": "ok", "x_px": px, "y_px": py}))
+
+    res = desktop.desktop_click_element("Salva")
+    assert res["status"] == "ok"
+    assert res["method"] == "uia"
+    assert clicked == [(512, 240)]
+
+
+def test_approval_includes_preview_and_uses_preresolved_px(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _run() -> None:
+        sent_ws: list[dict] = []
+        clicked: list[tuple[int, int]] = []
+
+        class FakeWS:
+            async def send_text(self, data: str) -> None:
+                import json
+
+                sent_ws.append(json.loads(data))
+
+            async def send_bytes(self, data: bytes) -> None:
+                pass
+
+        class FakeSession:
+            async def send_tool_response(self, *, function_responses) -> None:
+                pass
+
+        monkeypatch.setattr(desktop, "desktop_find_element", lambda *a, **kw: {
+            "found": True,
+            "element": {"name": "Invia", "type": "Button", "x_px": 700, "y_px": 450, "x_norm": 365, "y_norm": 375},
+        })
+        monkeypatch.setattr(desktop, "capture_target_preview_b64", lambda px, py: f"data:image/jpeg;base64,FAKE_{px}_{py}")
+        monkeypatch.setattr(desktop, "desktop_click_px", lambda px, py, *a, **kw: (clicked.append((px, py)) or {"status": "ok", "x_px": px, "y_px": py}))
+
+        settings = AppSettings(gemini_api_key="dummy-key-123456", safety_mode="confirm")
+        bridge = LiveBridgeSession(websocket=FakeWS(), settings=settings)  # type: ignore[arg-type]
+
+        call = SimpleNamespace(id="c-uia", name="desktop_click_element", args={"name": "Invia"})
+        task = asyncio.create_task(bridge.execute_tool_call(FakeSession(), call))
+        await asyncio.sleep(0.05)
+
+        req = next(m for m in sent_ws if m.get("type") == "approval_request")
+        assert req["preview_image"] == "data:image/jpeg;base64,FAKE_700_450"
+        assert req["resolved"]["method"] == "uia"
+        assert bridge.resolve_approval("c-uia", True) is True
+
+        res = await task
+        assert res["status"] == "ok"
+        assert clicked == [(700, 450)]
+
+    asyncio.run(_run())
+
+
+def test_approval_gate_reject_and_approve(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desktop, "capture_target_preview_b64", lambda px, py: "")
+
+    async def _run() -> None:
+        sent_ws: list[dict] = []
+        sent_tool: list[dict] = []
+
+        class FakeWS:
+            async def send_text(self, data: str) -> None:
+                import json
+
+                sent_ws.append(json.loads(data))
+
+            async def send_bytes(self, data: bytes) -> None:
+                pass
+
+        class FakeSession:
+            async def send_tool_response(self, *, function_responses) -> None:
+                sent_tool.append(function_responses[0].response)
+
+        settings = AppSettings(gemini_api_key="dummy-key-123456", safety_mode="confirm")
+        bridge = LiveBridgeSession(websocket=FakeWS(), settings=settings)  # type: ignore[arg-type]
+
+        call_reject = SimpleNamespace(id="c-1", name="desktop_click", args={"x": 100, "y": 200})
+        task = asyncio.create_task(bridge.execute_tool_call(FakeSession(), call_reject))
+        await asyncio.sleep(0.05)
+        assert bridge.resolve_approval("c-1", False) is True
+        res = await task
+        assert res["status"] == "rejected_by_user"
+        assert sent_tool[-1]["status"] == "rejected_by_user"
+
+        # Emergency stop cancels pending approval
+        call_stop = SimpleNamespace(id="c-2", name="desktop_click", args={"x": 50, "y": 50})
+        task2 = asyncio.create_task(bridge.execute_tool_call(FakeSession(), call_stop))
+        await asyncio.sleep(0.05)
+        await bridge.emergency_stop()
+        res2 = await task2
+        assert res2["status"] == "rejected_by_user"
+
+    asyncio.run(_run())
+
+
+def test_fastapi_routes(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    app = create_app(env_path=env_file)
+    client = TestClient(app)
+
+    r_idx = client.get("/")
+    assert r_idx.status_code == 200
+    assert "LiveGravity" in r_idx.text
+
+    r_save = client.post(
+        "/api/config",
+        json={"gemini_api_key": "TESTKEY_SuperSecret9876", "safety_mode": "confirm"},
+    )
+    assert r_save.status_code == 200
+    data = r_save.json()
+    assert data["has_api_key"] is True
+    assert data["api_key_masked"] == "TEST...9876"
+    assert "TESTKEY_SuperSecret9876" not in r_save.text
+
+    r_status = client.get("/api/status")
+    assert r_status.status_code == 200
+    assert "TESTKEY_SuperSecret9876" not in r_status.text
+
+    r_desk = client.post("/api/desktop/test-info")
+    assert r_desk.status_code == 200
+    desk_data = r_desk.json()
+    assert "width" in desk_data and "height" in desk_data
+
+    r_stop = client.post("/api/emergency-stop")
+    assert r_stop.status_code == 200
+    assert r_stop.json()["status"] == "ok"

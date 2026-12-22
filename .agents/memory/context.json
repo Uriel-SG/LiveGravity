@@ -1,0 +1,29 @@
+{
+  "project": "livegravity-bridge",
+  "updated_at": "2026-12-22T15:40:00+01:00",
+  "entrypoints": ["run.py", "start.ps1", "backend/main.py"],
+  "active_goals": [
+    "Completare ponte Gemini Live API <-> desktop PyAutoGUI + agy CLI con console web locale"
+  ],
+  "critical_constraints": [
+    "http_options api_version=v1beta per Gemini Live API",
+    "Non esporre mai GEMINI_API_KEY nelle risposte API o nei log",
+    "DPI awareness attiva su Windows per coordinate normalizzate 0..1000",
+    "UI anti-AI-cliche (bespoke-web-portals), zero alert/confirm/prompt nativi"
+  ],
+  "recent_changes": [
+    {
+      "date": "2026-12-22",
+      "summary": "Scaffolding iniziale, config, desktop tools, agy runner e console web statica",
+      "files": [
+        "backend/config.py",
+        "backend/tools/desktop.py",
+        "backend/tools/antigravity.py",
+        "static/index.html",
+        "static/styles.css",
+        "static/app.js",
+        "static/pcm-worklet.js"
+      ]
+    }
+  ]
+}
