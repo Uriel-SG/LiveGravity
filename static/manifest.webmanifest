@@ -1,0 +1,24 @@
+{
+  "name": "LiveGravity",
+  "short_name": "LiveGravity",
+  "description": "Gemini Live + Antigravity Windows desktop bridge with UI Automation, Vision Grounding, and Skills.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#131314",
+  "theme_color": "#1a73e8",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

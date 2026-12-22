@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LiveGravity</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/static/favicon.png" />
   <link rel="shortcut icon" href="/static/favicon.ico" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -47,6 +49,8 @@
           <button class="seg-btn theme-btn" data-theme-target="dark" type="button" data-i18n="theme_dark">Dark</button>
         </div>
 
+        <button id="installAppBtn" class="btn btn-xs" type="button" style="display:none;" data-i18n="install_app">Install App</button>
+        <button id="openSkillsBtn" class="btn btn-xs" type="button" data-i18n="skills_btn">Skills</button>
         <button id="openSettingsBtn" class="btn btn-xs" type="button" data-i18n="settings">Settings</button>
         <button id="endSessionBtn" class="btn btn-xs" type="button" disabled data-i18n="end_session" data-i18n-title="end_session_tip" title="Disconnect Live, stop screen share and mic">End Session</button>
         <button id="emergencyStopBtn" class="btn btn-xs btn-danger" type="button" data-i18n="emergency_stop" data-i18n-title="emergency_stop_tip" title="Immediately abort running actions or agy tasks (Shift+Esc)">Emergency Stop</button>
@@ -222,6 +226,50 @@
           <button id="saveSettingsBtn" class="btn btn-primary" type="submit" data-i18n="save_env">Save to .env</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Custom Skills & Learning Modal -->
+  <div id="skillsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="skillsModalTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <span id="skillsModalTitle" data-i18n="skills_modal_title">Skills &amp; Learning Mode (SKILL.md)</span>
+        <button id="closeSkillsBtn" class="btn btn-xs" type="button">Esc</button>
+      </div>
+      <div class="modal-body">
+        <div class="rec-bar">
+          <input id="recGoalInput" class="input" type="text" data-i18n-placeholder="rec_goal_ph" placeholder="What are you teaching? (e.g. Export weekly report)" autocomplete="off" />
+          <button id="recToggleBtn" class="btn btn-accent" type="button" data-i18n="rec_start">Learn by Watching</button>
+          <span id="recStatusBadge" class="badge tabular">IDLE</span>
+        </div>
+
+        <div class="skills-grid">
+          <div class="skills-list-col">
+            <div class="skills-col-head">
+              <span data-i18n="skills_saved">Saved Skills</span>
+              <button id="newSkillBtn" class="btn btn-xs" type="button" data-i18n="skill_new">+ New</button>
+            </div>
+            <div id="skillsList" class="skills-list"></div>
+          </div>
+
+          <form id="skillEditorForm" class="skills-editor-col">
+            <div class="field-row">
+              <input id="skillNameInput" class="input" type="text" data-i18n-placeholder="skill_name_ph" placeholder="Skill name" required />
+              <select id="skillModeSelect" class="select-inline" aria-label="Skill mode">
+                <option value="hybrid">hybrid</option>
+                <option value="shell">shell</option>
+                <option value="gui">gui</option>
+              </select>
+            </div>
+            <input id="skillDescInput" class="input" type="text" data-i18n-placeholder="skill_desc_ph" placeholder="Short 1-line description (when to use this skill)" />
+            <textarea id="skillBodyInput" class="textarea mono" rows="10" data-i18n-placeholder="skill_body_ph" placeholder="# Procedure&#10;1. Step one...&#10;2. Verify result..."></textarea>
+            <div class="field-row" style="justify-content:space-between;">
+              <button id="deleteSkillBtn" class="btn btn-xs btn-danger-outline" type="button" disabled data-i18n="skill_delete">Delete</button>
+              <button id="saveSkillBtn" class="btn btn-primary" type="submit" data-i18n="skill_save_btn">Save SKILL.md</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -23,7 +23,7 @@ from backend.config import (
     save_settings,
 )
 from backend.live_bridge import LiveBridgeSession
-from backend.tools import desktop
+from backend.tools import desktop, skills
 
 STATIC_DIR = PROJECT_ROOT / "static"
 
@@ -35,6 +35,23 @@ class ConfigUpdateRequest(BaseModel):
     language: LanguageCode | None = None
     agy_workspace: str | None = None
     safety_mode: SafetyMode | None = None
+
+
+class SkillSaveRequest(BaseModel):
+    name: str
+    description: str = ""
+    content: str
+    mode: str = "hybrid"
+
+
+class RecordStartRequest(BaseModel):
+    goal: str = ""
+
+
+class RecordStopRequest(BaseModel):
+    name: str = ""
+    goal: str = ""
+    save: bool = True
 
 
 def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
@@ -76,9 +93,11 @@ def _list_live_models_sync(api_key: str) -> list[str]:
     return sorted(set(results))
 
 
-def create_app(env_path: Path | None = None) -> FastAPI:
+def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="LiveGravity")
     app.state.env_path = env_path or DEFAULT_ENV_PATH
+    app.state.skills_dir = skills_dir or skills.SKILLS_DIR
+    app.state.skill_recorder = skills.SkillRecorder()
     app.state.active_sessions: set[LiveBridgeSession] = set()
 
     if STATIC_DIR.exists():
@@ -97,6 +116,20 @@ def create_app(env_path: Path | None = None) -> FastAPI:
         if not ico_file.exists():
             raise HTTPException(status_code=404, detail="favicon missing")
         return FileResponse(str(ico_file), media_type="image/x-icon")
+
+    @app.get("/manifest.webmanifest")
+    async def manifest() -> FileResponse:
+        mf = STATIC_DIR / "manifest.webmanifest"
+        if not mf.exists():
+            raise HTTPException(status_code=404, detail="manifest missing")
+        return FileResponse(str(mf), media_type="application/manifest+json")
+
+    @app.get("/sw.js")
+    async def service_worker() -> FileResponse:
+        sw = STATIC_DIR / "sw.js"
+        if not sw.exists():
+            raise HTTPException(status_code=404, detail="sw.js missing")
+        return FileResponse(str(sw), media_type="application/javascript")
 
     @app.get("/api/status")
     async def api_status() -> dict[str, Any]:
@@ -132,6 +165,87 @@ def create_app(env_path: Path | None = None) -> FastAPI:
         for sess in sessions:
             await sess.emergency_stop()
         return {"status": "ok", "stopped_sessions": len(sessions)}
+
+    @app.get("/api/skills")
+    async def api_skills_list() -> dict[str, Any]:
+        return {
+            "skills": skills.skill_list(app.state.skills_dir),
+            "recorder": app.state.skill_recorder.status(),
+        }
+
+    @app.get("/api/skills/{slug}")
+    async def api_skill_get(slug: str) -> dict[str, Any]:
+        res = skills.skill_read(slug, app.state.skills_dir)
+        if not res.get("found"):
+            raise HTTPException(status_code=404, detail=res.get("error", "Skill not found"))
+        return res
+
+    @app.post("/api/skills")
+    async def api_skill_save(payload: SkillSaveRequest) -> dict[str, Any]:
+        try:
+            return skills.skill_save(
+                name=payload.name,
+                description=payload.description,
+                content=payload.content,
+                mode=payload.mode,
+                skills_dir=app.state.skills_dir,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/skills/{slug}")
+    async def api_skill_delete(slug: str) -> dict[str, Any]:
+        return skills.skill_delete(slug, app.state.skills_dir)
+
+    @app.get("/api/skills/record/status")
+    async def api_record_status() -> dict[str, Any]:
+        return app.state.skill_recorder.status()
+
+    @app.post("/api/skills/record/start")
+    async def api_record_start(payload: RecordStartRequest) -> dict[str, Any]:
+        return app.state.skill_recorder.start(goal=payload.goal)
+
+    @app.post("/api/skills/record/stop")
+    async def api_record_stop(payload: RecordStopRequest) -> dict[str, Any]:
+        rec = app.state.skill_recorder.stop()
+        events = rec.get("events", [])
+        keyframes = rec.get("keyframes", [])
+        skill_name = (payload.name or rec.get("goal") or "Recorded Skill").strip()
+        goal = (payload.goal or rec.get("goal") or skill_name).strip()
+
+        settings = load_settings(app.state.env_path)
+        if not settings.gemini_api_key:
+            body = f"# {skill_name}\n\nRecorded {len(events)} events:\n\n```json\n{events}\n```"
+        else:
+            try:
+                body = await asyncio.to_thread(
+                    skills.synthesize_skill_from_recording,
+                    skill_name,
+                    goal,
+                    events,
+                    keyframes,
+                    settings.gemini_api_key,
+                    settings.gemini_grounding_model,
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"Skill synthesis failed: {exc}") from exc
+
+        saved = None
+        if payload.save:
+            saved = skills.skill_save(
+                name=skill_name,
+                description=goal,
+                content=body,
+                mode="hybrid",
+                skills_dir=app.state.skills_dir,
+            )
+        return {
+            "status": "ok",
+            "event_count": len(events),
+            "keyframe_count": len(keyframes),
+            "skill": saved,
+            "content": body,
+        }
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:

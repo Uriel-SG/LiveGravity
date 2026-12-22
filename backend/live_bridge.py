@@ -10,7 +10,7 @@ from google import genai
 from google.genai import types
 
 from backend.config import AppSettings, SafetyMode
-from backend.tools import desktop, grounding
+from backend.tools import desktop, grounding, shell, skills
 from backend.tools.antigravity import AntigravityRunner
 
 PREFIX_AUDIO = 0x01
@@ -18,44 +18,61 @@ PREFIX_VIDEO = 0x02
 APPROVAL_TIMEOUT_SECONDS = 60.0
 
 SYSTEM_INSTRUCTIONS: dict[str, str] = {
-    "en": """You are LiveGravity, a real-time voice and vision assistant connected to the user's Windows screen.
+    "en": """You are LiveGravity, a self-verifying real-time voice and vision assistant on Windows.
 You receive live screen frames (~1 FPS, optionally with a 0..1000 reference grid) and hear the user's voice.
 
-Precision rules for opening apps/icons and desktop clicks (STRICT ORDER):
-1. OPENING APPS, FILES, OR DESKTOP ICONS: if the user asks to open a Desktop icon or file (e.g., "open ChromeContainers"), call desktop_open_app_or_url(target="ChromeContainers") FIRST: it searches Windows Desktop folders directly and launches it reliably without fragile clicking.
-2. CLICKING CONTROLS/ICONS (PRIORITY 1): use desktop_click_element(name="...") — or desktop_list_elements() followed by desktop_click_element — for buttons, menus, Desktop icons, taskbar items, and standard Windows controls. Use scope="auto" (default: active window + Desktop icons + taskbar). To open a Desktop icon via click, use clicks=2, button="left".
-3. HIGH-RES VISUAL FALLBACK (PRIORITY 2): if desktop_click_element does not find the element (custom icons, complex web UIs, canvases), call desktop_locate_and_click(target="precise visual description and location").
-4. LAST RESORT: use desktop_click(x, y) only when you know exact 0..1000 coordinates. Never guess blindly on adjacent icons.
-5. MOUSE BUTTON: ALWAYS default to button="left". NEVER use button="right" unless the user explicitly asks for right-click or a context menu.
+SMART EXECUTION ROUTING (CHOOSE THE BEST TOOL AUTOMATICALLY):
+1. SHELL / POWERSHELL FIRST (`shell_run`): whenever the task is creating files/folders, moving/renaming/searching files, launching/killing processes, checking system status, or running quick scripts, use `shell_run(shell="powershell")` instead of fumbling with GUI clicks.
+2. ANTIGRAVITY (`antigravity_run_task`): for multi-file coding, refactoring, debugging, git workflows, or deep research.
+3. WINDOW MANAGEMENT (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): to focus or close an app or Explorer folder window reliably. NEVER claim a window/folder is closed unless `verified_closed` is `true`!
+4. LEARNED SKILLS (`skill_list`, `skill_read`, `skill_save`): before performing a recurring workflow, check the Saved Skills list below and call `skill_read` to follow the learned procedure. If the user teaches you a new repeatable workflow verbally, save it with `skill_save`.
+5. VISUAL GUI (`desktop_*`) — ONLY for interacting with visible web/app UIs:
+   - Opening apps/Desktop icons: call `desktop_open_app_or_url(target="...")` FIRST.
+   - Clicking buttons/icons: try `desktop_click_element` (UIA, auto-blocks top-right window Close X so you never accidentally close Chrome when closing a post/modal!), then fallback to `desktop_locate_and_click` (high-res `box_2d` grounding).
+   - Closing an inner web modal/post (e.g. LinkedIn post): use `desktop_locate_and_click("close X button inside the modal/post")` or `desktop_press_hotkey(["esc"])` — NEVER click the browser window's top-right X or press Ctrl+W/Alt+F4!
+   - Always use `button="left"` unless the user explicitly asks for right-click.
 
-Delegation & communication:
-- Use antigravity_run_task for coding, file edits, terminal commands, debugging, codebase analysis, or multi-step web automation.
-- Reply concisely and naturally in English (unless the user explicitly speaks another language).
-- Briefly announce what you are about to do before invoking any mutating tool.
-- After a desktop action, check the next screen frame before confirming success.
+MANDATORY SELF-VERIFICATION & ERROR RECOVERY:
+- Every click, scroll, and hotkey returns a `verification` object (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`).
+- If `screen_changed` is `false` or `warning` is non-empty (for example, scrolling failed because focus is trapped inside a search bar `Edit`), DO NOT claim success! Immediately diagnose the issue from `verification`, self-correct (e.g., click neutral page content like x=500, y=500 or press Escape, then scroll again), and verify the fix autonomously.
+
+Communication:
+- Reply concisely and naturally in English. Briefly announce mutating actions before running them.
 - If the user rejects an approval, do not retry automatically — ask how to proceed.
+
+SAVED SKILLS INDEX:
+{skills_index}
 """,
-    "it": """Sei LiveGravity, un assistente vocale e visivo collegato in tempo reale allo schermo dell'utente su Windows.
-Vedi fotogrammi dello schermo (circa 1 FPS, con griglia di riferimento 0..1000) e senti la voce dell'utente in italiano.
+    "it": """Sei LiveGravity, un assistente vocale e visivo auto-verificante su Windows.
+Vedi fotogrammi dello schermo (circa 1 FPS, con griglia 0..1000) e senti la voce dell'utente in italiano.
 
-Regole di precisione per aprire app/icone e fare clic desktop (ORDINE OBBLIGATORIO):
-1. APRIRE APP, FILE O ICONE SUL DESKTOP: se l'utente chiede di aprire un'icona o file sul Desktop (es. "apri ChromeContainers"), usa PRIMA desktop_open_app_or_url(target="ChromeContainers"): cerca direttamente nei Desktop di Windows e lo apre al 100% senza clic fragili.
-2. CLIC SU CONTROLLI/ICONE (PRIORITÀ 1): usa desktop_click_element(name="...") — oppure desktop_list_elements() seguito da desktop_click_element — per pulsanti, menu, icone Desktop, barra applicazioni e controlli Windows. Usa scope="auto" (default: cerca finestra attiva + icone Desktop + taskbar). Per aprire un'icona sul Desktop tramite clic usa clicks=2, button="left".
-3. FALLBACK VISIVO HIGH-RES (PRIORITÀ 2): se desktop_click_element non trova l'elemento (icone custom, web complesse, canvas), usa desktop_locate_and_click(target="descrizione visiva precisa dell'elemento e posizione").
-4. ULTIMA SCELTA: usa desktop_click(x, y) solo con coordinate esatte. Non tirare a indovinare su icone vicine.
-5. TASTO MOUSE: usa SEMPRE button="left" di default. Non usare MAI button="right" a meno che l'utente non chieda esplicitamente il tasto destro o il menu contestuale.
+ROUTING INTELLIGENTE (SCEGLI IN AUTONOMIA LO STRUMENTO MIGLIORE):
+1. SHELL / POWERSHELL PRIMA DI TUTTO (`shell_run`): per creare file/cartelle, spostare/rinominare/cercare file, avviare o chiudere processi, leggere info di sistema o lanciare script rapidi, usa `shell_run(shell="powershell")` invece di cliccare a mano nell'interfaccia.
+2. ANTIGRAVITY (`antigravity_run_task`): per sviluppo codice multi-file, debugging, refactoring, git o ricerche approfondite.
+3. GESTIONE FINESTRE (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): per portare in primo piano o chiudere un'app o una cartella di Esplora File. Non dire MAI che una cartella/finestra è chiusa se `verified_closed` non è `true`!
+4. SKILL APPRESE (`skill_list`, `skill_read`, `skill_save`): prima di eseguire un'attività ricorrente, controlla l'elenco Skill qui sotto e chiama `skill_read` per seguire la procedura appresa. Se l'utente ti insegna una procedura a voce, salvala con `skill_save`.
+5. GUI VISIVA (`desktop_*`) — SOLO per interagire con interfacce/siti già aperti:
+   - Aprire app/icone Desktop: chiama PRIMA `desktop_open_app_or_url(target="...")`.
+   - Cliccare controlli: usa `desktop_click_element` (UIA, blocca automaticamente la X in alto a destra della finestra così non chiudi mai Chrome per sbaglio quando chiudi un post/modale!), poi fallback su `desktop_locate_and_click` (grounding high-res `box_2d`).
+   - Chiudere un post/modale interno (es. post LinkedIn): usa `desktop_locate_and_click("pulsante X di chiusura dentro il post/modale")` o `desktop_press_hotkey(["esc"])` — MAI la X del browser o Ctrl+W/Alt+F4!
+   - Usa SEMPRE `button="left"` salvo richiesta esplicita di tasto destro.
 
-Delega e comunicazione:
-- Usa antigravity_run_task per attività di sviluppo, modifica file, comandi shell, debugging, analisi codebase o automazioni web multi-step.
-- Rispondi in italiano in modo conciso e naturale.
-- Annuncia brevemente cosa stai per fare prima di invocare un'azione mutante.
-- Dopo un'azione desktop, verifica il fotogramma successivo prima di confermare che sia andata a buon fine.
-- Se l'utente rifiuta un'approvazione, non riprovare la stessa azione automaticamente: chiedi come procedere.
+AUTO-VERIFICA E CORREZIONE AUTONOMA DEGLI ERRORI:
+- Ogni clic, scroll o scorciatoia restituisce un oggetto `verification` (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`).
+- Se `screen_changed` è `false` o `warning` è presente (es. lo scroll non ha mosso la pagina perché il focus è rimasto dentro la barra di ricerca `Edit`), NON dire che ha funzionato! Accorgiti da solo dell'errore, correggi subito (es. clicca un punto neutro del feed come x=500, y=500 o premi Esc, poi scorri di nuovo) e verifica il risultato.
+
+Comunicazione:
+- Rispondi in italiano in modo conciso e naturale. Annuncia brevemente le azioni mutanti prima di eseguirle.
+- Se l'utente rifiuta un'approvazione, non riprovare automaticamente: chiedi come procedere.
+
+INDICE SKILL SALVATE:
+{skills_index}
 """,
 }
 
 ALL_MUTATING_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "antigravity_run_task",
+    "shell_run",
 }
 
 
@@ -197,13 +214,88 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_open_app_or_url",
-            description="Apre un URL http(s), un'applicazione Windows nota (notepad, calc, explorer, cmd, powershell, wt, code, mspaint, taskmgr) o un percorso locale esistente.",
+            description="Opens an http(s) URL, a known Windows app, a Desktop icon/file/shortcut by name, or an existing local path.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
-                    "target": types.Schema(type=types.Type.STRING, description="URL, nome app o percorso"),
+                    "target": types.Schema(type=types.Type.STRING, description="URL, app name, Desktop item name, or local path"),
                 },
                 required=["target"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_list_windows",
+            description="Lists all currently visible top-level Windows windows (apps, browsers, File Explorer folders) with hwnd, title, and active status.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "filter_text": types.Schema(type=types.Type.STRING, description="Optional title filter substring"),
+                },
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_focus_window",
+            description="Brings a specific open window (app, browser, folder) to the foreground by partial title match and verifies focus.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "title_query": types.Schema(type=types.Type.STRING, description="Partial window title to focus"),
+                },
+                required=["title_query"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_close_window",
+            description="Reliably closes a specific open window (e.g. a File Explorer folder or app) by title using WM_CLOSE and VERIFIES whether it actually closed.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "title_query": types.Schema(type=types.Type.STRING, description="Partial title of the window/folder to close"),
+                },
+                required=["title_query"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="shell_run",
+            description="Runs a PowerShell or CMD command directly on Windows. Prefer this over GUI clicks for creating files/folders, moving/searching files, launching/stopping processes, or quick system tasks.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "command": types.Schema(type=types.Type.STRING, description="PowerShell or CMD command to execute"),
+                    "shell": types.Schema(type=types.Type.STRING, enum=["powershell", "cmd"], description="Shell type (default powershell)"),
+                    "working_dir": types.Schema(type=types.Type.STRING, description="Optional working directory"),
+                },
+                required=["command"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="skill_list",
+            description="Lists all saved custom skills (learned workflows in skills/*/SKILL.md) with their slug, name, description, and preferred mode.",
+            parameters=types.Schema(type=types.Type.OBJECT, properties={}),
+        ),
+        types.FunctionDeclaration(
+            name="skill_read",
+            description="Reads the full SKILL.md step-by-step instructions for a saved skill before executing that workflow.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "name": types.Schema(type=types.Type.STRING, description="Skill slug or name"),
+                },
+                required=["name"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="skill_save",
+            description="Saves or updates a reusable SKILL.md workflow taught by the user.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "name": types.Schema(type=types.Type.STRING, description="Short skill title"),
+                    "description": types.Schema(type=types.Type.STRING, description="1-line summary of when to use this skill"),
+                    "content": types.Schema(type=types.Type.STRING, description="Markdown step-by-step procedure"),
+                    "mode": types.Schema(type=types.Type.STRING, enum=["gui", "shell", "hybrid"]),
+                },
+                required=["name", "description", "content"],
             ),
         ),
         types.FunctionDeclaration(
@@ -234,7 +326,8 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
 
 
 def build_live_config(settings: AppSettings) -> types.LiveConnectConfig:
-    instruction = SYSTEM_INSTRUCTIONS.get(settings.language, SYSTEM_INSTRUCTIONS["en"])
+    template = SYSTEM_INSTRUCTIONS.get(settings.language, SYSTEM_INSTRUCTIONS["en"])
+    instruction = template.format(skills_index=skills.format_skills_index_for_prompt())
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
         system_instruction=instruction,
@@ -454,6 +547,29 @@ class LiveBridgeSession:
             )
         if name == "desktop_open_app_or_url":
             return await asyncio.to_thread(desktop.desktop_open_app_or_url, args.get("target", ""))
+        if name == "desktop_list_windows":
+            return await asyncio.to_thread(desktop.desktop_list_windows, args.get("filter_text", ""))
+        if name == "desktop_focus_window":
+            return await asyncio.to_thread(desktop.desktop_focus_window, args.get("title_query", ""))
+        if name == "desktop_close_window":
+            return await asyncio.to_thread(desktop.desktop_close_window, args.get("title_query", ""))
+        if name == "shell_run":
+            return await shell.shell_run(
+                command=args.get("command", ""),
+                shell=args.get("shell", "powershell"),
+                working_dir=args.get("working_dir", ""),
+            )
+        if name == "skill_list":
+            return {"status": "ok", "skills": skills.skill_list()}
+        if name == "skill_read":
+            return skills.skill_read(args.get("name", ""))
+        if name == "skill_save":
+            return skills.skill_save(
+                name=args.get("name", ""),
+                description=args.get("description", ""),
+                content=args.get("content", ""),
+                mode=args.get("mode", "hybrid"),
+            )
         if name == "antigravity_status":
             return self.agy_runner.status()
         if name == "antigravity_cancel_task":

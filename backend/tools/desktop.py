@@ -24,7 +24,7 @@ if sys.platform == "win32":
 
 import pyautogui
 import pyperclip
-from PIL import ImageDraw, ImageGrab
+from PIL import Image, ImageChops, ImageDraw, ImageGrab, ImageStat
 
 try:
     import uiautomation as auto  # type: ignore[import-untyped]
@@ -98,7 +98,12 @@ MUTATING_DESKTOP_TOOLS: set[str] = {
     "desktop_press_hotkey",
     "desktop_scroll",
     "desktop_open_app_or_url",
+    "desktop_focus_window",
+    "desktop_close_window",
 }
+
+TITLEBAR_CLOSE_NAMES: set[str] = {"close", "chiudi", "cerrar", "fermer", "schließen"}
+TITLEBAR_CHROME_IDS: set[str] = {"close", "minimize", "maximize", "restore"}
 
 
 def norm_to_screen(x: int | float, y: int | float) -> tuple[int, int]:
@@ -167,6 +172,82 @@ def _validate_click_params(button: str, clicks: int) -> tuple[str, int]:
     return btn, click_count
 
 
+def capture_screen_thumb() -> Image.Image | None:
+    try:
+        return ImageGrab.grab(all_screens=False).convert("L").resize((320, 200), Image.Resampling.BILINEAR)
+    except Exception:
+        return None
+
+
+def compute_diff_pct(before: Image.Image | None, after: Image.Image | None) -> float:
+    if before is None or after is None or before.size != after.size:
+        return -1.0
+    diff = ImageChops.difference(before, after)
+    mean_val = ImageStat.Stat(diff).mean[0]
+    return round((mean_val / 255.0) * 100.0, 3)
+
+
+def get_focused_control_info() -> dict[str, str]:
+    if auto is None:
+        return {"name": "", "type": ""}
+    try:
+        with auto.UIAutomationInitializerInThread():
+            ctrl = auto.GetFocusedControl()
+            if ctrl is None:
+                return {"name": "", "type": ""}
+            return {
+                "name": (getattr(ctrl, "Name", "") or "").strip()[:100],
+                "type": (getattr(ctrl, "ControlTypeName", "") or "").removesuffix("Control"),
+            }
+    except Exception:
+        return {"name": "", "type": ""}
+
+
+def _build_verification(
+    action_kind: str,
+    before_win: str,
+    before_thumb: Image.Image | None,
+    settle_sec: float = 0.28,
+) -> dict[str, Any]:
+    if settle_sec > 0:
+        time.sleep(settle_sec)
+    after_win = get_active_window_title()
+    after_thumb = capture_screen_thumb()
+    diff_pct = compute_diff_pct(before_thumb, after_thumb)
+    focused = get_focused_control_info()
+    screen_changed = diff_pct < 0 or diff_pct >= 0.12
+    window_changed = before_win != after_win
+
+    warning = ""
+    if action_kind == "scroll" and not screen_changed:
+        if focused.get("type") in {"Edit", "ComboBox"}:
+            warning = (
+                f"Screen did NOT scroll (diff={diff_pct}%). Focus is inside text input "
+                f"'{focused.get('name') or focused.get('type')}'. Click neutral page content "
+                f"(e.g. x=500, y=500) or press Escape first, then retry scrolling."
+            )
+        else:
+            warning = (
+                f"Screen did NOT scroll (diff={diff_pct}%). Cursor may not be over the scrollable area "
+                f"or the page reached its boundary. Move cursor to the scrollable content and retry."
+            )
+    elif action_kind == "click" and not screen_changed and not window_changed:
+        warning = (
+            f"Visual screen barely changed after click (diff={diff_pct}%). "
+            f"Verify on the next frame whether the click actually hit the intended target."
+        )
+
+    return {
+        "screen_changed": screen_changed,
+        "pixel_diff_pct": diff_pct,
+        "window_changed": window_changed,
+        "before_window": before_win,
+        "after_window": after_win,
+        "focused_control": focused,
+        "warning": warning,
+    }
+
+
 def desktop_click_px(
     px: int,
     py: int,
@@ -176,8 +257,11 @@ def desktop_click_px(
     btn, click_count = _validate_click_params(button, clicks)
     cx, cy = clamp_screen_px(px, py)
     nx, ny = screen_to_norm(cx, cy)
+    before_win = get_active_window_title()
+    before_thumb = capture_screen_thumb()
     pyautogui.moveTo(cx, cy, duration=0.12)
     pyautogui.click(x=cx, y=cy, button=btn, clicks=click_count)
+    verification = _build_verification("click", before_win, before_thumb)
     return {
         "status": "ok",
         "x_px": cx,
@@ -186,6 +270,7 @@ def desktop_click_px(
         "y_norm": ny,
         "button": btn,
         "clicks": click_count,
+        "verification": verification,
     }
 
 
@@ -195,11 +280,11 @@ def desktop_click(
     button: str = "left",
     clicks: int = 1,
 ) -> dict[str, Any]:
-    btn, click_count = _validate_click_params(button, clicks)
     px, py = norm_to_screen(x, y)
-    pyautogui.moveTo(px, py, duration=0.12)
-    pyautogui.click(x=px, y=py, button=btn, clicks=click_count)
-    return {"status": "ok", "x_norm": x, "y_norm": y, "x_px": px, "y_px": py, "button": btn, "clicks": click_count}
+    res = desktop_click_px(px, py, button=button, clicks=clicks)
+    res["x_norm"] = x
+    res["y_norm"] = y
+    return res
 
 
 def desktop_move(x: int, y: int) -> dict[str, Any]:
@@ -277,11 +362,14 @@ def normalize_keys(keys: list[str]) -> list[str]:
 
 def desktop_press_hotkey(keys: list[str]) -> dict[str, Any]:
     normalized = normalize_keys(keys)
+    before_win = get_active_window_title()
+    before_thumb = capture_screen_thumb()
     if len(normalized) == 1:
         pyautogui.press(normalized[0])
     else:
         pyautogui.hotkey(*normalized)
-    return {"status": "ok", "keys": normalized}
+    verification = _build_verification("hotkey", before_win, before_thumb)
+    return {"status": "ok", "keys": normalized, "verification": verification}
 
 
 def desktop_scroll(
@@ -290,13 +378,123 @@ def desktop_scroll(
     y: int | None = None,
 ) -> dict[str, Any]:
     amount = max(-2000, min(2000, int(clicks)))
+    before_win = get_active_window_title()
+    before_thumb = capture_screen_thumb()
     moved_to: dict[str, int] | None = None
     if x is not None and y is not None:
         px, py = norm_to_screen(x, y)
         pyautogui.moveTo(px, py, duration=0.08)
         moved_to = {"x": px, "y": py}
     pyautogui.scroll(amount)
-    return {"status": "ok", "clicks": amount, "moved_to_px": moved_to}
+    verification = _build_verification("scroll", before_win, before_thumb)
+    return {"status": "ok", "clicks": amount, "moved_to_px": moved_to, "verification": verification}
+
+
+def desktop_list_windows(filter_text: str = "") -> dict[str, Any]:
+    if sys.platform != "win32":
+        return {"status": "ok", "count": 0, "windows": []}
+
+    user32 = ctypes.windll.user32
+    fg_hwnd = user32.GetForegroundWindow()
+    needle = (filter_text or "").strip().lower()
+    windows: list[dict[str, Any]] = []
+
+    class RECT(ctypes.Structure):
+        _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def _cb(hwnd: int, _lparam: int) -> bool:
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value.strip()
+        if not title or title == "Program Manager":
+            return True
+        if needle and needle not in title.lower():
+            return True
+        rect = RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        if (rect.right - rect.left) <= 20 or (rect.bottom - rect.top) <= 20:
+            return True
+        windows.append(
+            {
+                "hwnd": int(hwnd),
+                "title": title[:140],
+                "is_active": int(hwnd) == int(fg_hwnd),
+                "rect": [rect.left, rect.top, rect.right, rect.bottom],
+            }
+        )
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(_cb), 0)
+    return {"status": "ok", "count": len(windows), "windows": windows[:40]}
+
+
+def desktop_focus_window(title_query: str) -> dict[str, Any]:
+    query = (title_query or "").strip()
+    if not query:
+        raise ValueError("title_query must not be empty.")
+    matches = desktop_list_windows(filter_text=query)["windows"]
+    if not matches:
+        all_titles = [w["title"] for w in desktop_list_windows()["windows"][:15]]
+        return {"status": "not_found", "query": query, "open_windows": all_titles}
+
+    target = matches[0]
+    hwnd = target["hwnd"]
+    user32 = ctypes.windll.user32
+    SW_RESTORE = 9
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.2)
+    active = get_active_window_title()
+    return {
+        "status": "ok",
+        "focused_title": target["title"],
+        "hwnd": hwnd,
+        "verified_active": query.lower() in active.lower() or active == target["title"],
+        "active_window": active,
+    }
+
+
+def desktop_close_window(title_query: str) -> dict[str, Any]:
+    query = (title_query or "").strip()
+    if not query:
+        raise ValueError("title_query must not be empty.")
+    matches = desktop_list_windows(filter_text=query)["windows"]
+    if not matches:
+        all_titles = [w["title"] for w in desktop_list_windows()["windows"][:15]]
+        return {"status": "not_found", "query": query, "verified_closed": False, "open_windows": all_titles}
+
+    target = matches[0]
+    hwnd = target["hwnd"]
+    user32 = ctypes.windll.user32
+    WM_CLOSE = 0x0010
+    user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+
+    closed = False
+    for _ in range(10):
+        time.sleep(0.1)
+        if not user32.IsWindow(hwnd) or not user32.IsWindowVisible(hwnd):
+            closed = True
+            break
+
+    return {
+        "status": "ok" if closed else "warning",
+        "title": target["title"],
+        "hwnd": hwnd,
+        "verified_closed": closed,
+        "message": (
+            f"Window '{target['title']}' closed and verified."
+            if closed
+            else f"Sent WM_CLOSE to '{target['title']}', but window is STILL open (it may have a save dialog or require focus)."
+        ),
+    }
 
 
 def desktop_open_app_or_url(target: str) -> dict[str, Any]:
@@ -490,6 +688,11 @@ def _collect_uia_elements(
         if root is None:
             return []
 
+        try:
+            root_rect = root.BoundingRectangle
+        except Exception:
+            root_rect = None
+
         queue: deque[tuple[Any, int]] = deque([(root, 0)])
         visited = 0
 
@@ -515,6 +718,13 @@ def _collect_uia_elements(
                     text_ok = not needle or needle in name.lower() or needle in auto_id.lower()
                     if type_ok and text_ok:
                         nx, ny = screen_to_norm(cx, cy)
+                        in_titlebar = False
+                        if root_rect and root_rect.width() > 100:
+                            near_top_right = (cy - root_rect.top) <= 56 and (root_rect.right - cx) <= 170
+                            if near_top_right and (
+                                name.lower() in TITLEBAR_CLOSE_NAMES or auto_id.lower() in TITLEBAR_CHROME_IDS
+                            ):
+                                in_titlebar = True
                         results.append(
                             {
                                 "name": name[:120],
@@ -526,6 +736,7 @@ def _collect_uia_elements(
                                 "y_norm": ny,
                                 "rect": [int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)],
                                 "interactive": is_interactive,
+                                "in_titlebar": in_titlebar,
                             }
                         )
 
@@ -602,6 +813,7 @@ def desktop_find_element(
     name: str,
     control_type: str = "",
     scope: str = "auto",
+    allow_window_close: bool = False,
 ) -> dict[str, Any]:
     query = (name or "").strip()
     if not query:
@@ -626,6 +838,21 @@ def desktop_find_element(
         candidates = _collect_uia_elements(filter_text=query, control_type="", max_elements=30, scope="foreground")
         candidates.extend(_collect_desktop_icons(filter_text=query))
 
+    if not allow_window_close and candidates:
+        safe_candidates = [c for c in candidates if not c.get("in_titlebar")]
+        if not safe_candidates and any(c.get("in_titlebar") for c in candidates):
+            return {
+                "found": False,
+                "blocked_titlebar_close": True,
+                "query": query,
+                "message": (
+                    f"Blocked clicking top-right window titlebar button '{query}' to prevent accidentally closing the entire app/browser! "
+                    "To close an inner modal/post, use desktop_locate_and_click('X button inside the modal/post') or desktop_press_hotkey(['esc']). "
+                    "To intentionally close an app or folder window, use desktop_close_window(title_query)."
+                ),
+            }
+        candidates = safe_candidates
+
     if not candidates:
         fallback = _collect_desktop_icons()[:10] + _collect_uia_elements(max_elements=10, scope="foreground")
         return {
@@ -649,12 +876,20 @@ def desktop_click_element(
     button: str = "left",
     clicks: int = 1,
     scope: str = "auto",
+    allow_window_close: bool = False,
 ) -> dict[str, Any]:
-    found = desktop_find_element(name=name, control_type=control_type, scope=scope)
+    found = desktop_find_element(
+        name=name,
+        control_type=control_type,
+        scope=scope,
+        allow_window_close=allow_window_close,
+    )
     if not found.get("found"):
         return {
             "status": "not_found",
-            "message": f"Nessun elemento UIA trovato per '{name}'. Usa desktop_locate_and_click come fallback visivo.",
+            "blocked_titlebar_close": bool(found.get("blocked_titlebar_close")),
+            "message": found.get("message")
+            or f"No UIA element found for '{name}'. Use desktop_locate_and_click as visual fallback.",
             "suggestions": found.get("suggestions", []),
         }
 

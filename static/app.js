@@ -19,6 +19,24 @@
       theme_light: "Light",
       theme_dark: "Dark",
       settings: "Settings",
+      install_app: "Install App",
+      skills_btn: "Skills",
+      skills_modal_title: "Skills & Learning Mode (SKILL.md)",
+      rec_goal_ph: "What are you teaching? (e.g. Export weekly report)",
+      rec_start: "Learn by Watching",
+      rec_stop: "Stop & Generate Skill",
+      skills_saved: "Saved Skills",
+      skill_new: "+ New",
+      skill_name_ph: "Skill name",
+      skill_desc_ph: "Short 1-line description (when to use this skill)",
+      skill_body_ph: "# Procedure\n1. Step one...\n2. Verify result...",
+      skill_delete: "Delete",
+      skill_save_btn: "Save SKILL.md",
+      skills_empty: "No skills yet. Record one or click + New.",
+      toast_rec_started: "Recording started — perform the task on Windows, then click Stop & Generate.",
+      toast_rec_saved: "Skill learned and saved: {name}",
+      toast_skill_saved: "Skill saved: {name}",
+      toast_skill_deleted: "Skill deleted.",
       end_session: "End Session",
       end_session_tip: "Disconnect Live, stop screen share and mic",
       emergency_stop: "Emergency Stop",
@@ -112,6 +130,24 @@
       theme_light: "Light",
       theme_dark: "Dark",
       settings: "Impostazioni",
+      install_app: "Installa App",
+      skills_btn: "Skill",
+      skills_modal_title: "Skill & Modalità Apprendimento (SKILL.md)",
+      rec_goal_ph: "Cosa vuoi insegnare? (es. Esporta report settimanale)",
+      rec_start: "Impara Guardandomi",
+      rec_stop: "Stop & Genera Skill",
+      skills_saved: "Skill Salvate",
+      skill_new: "+ Nuova",
+      skill_name_ph: "Nome skill",
+      skill_desc_ph: "Breve descrizione su 1 riga (quando usarla)",
+      skill_body_ph: "# Procedura\n1. Primo passo...\n2. Verifica esito...",
+      skill_delete: "Elimina",
+      skill_save_btn: "Salva SKILL.md",
+      skills_empty: "Nessuna skill salvata. Registrala o premi + Nuova.",
+      toast_rec_started: "Registrazione avviata — esegui l'attività su Windows, poi premi Stop & Genera.",
+      toast_rec_saved: "Skill appresa e salvata: {name}",
+      toast_skill_saved: "Skill salvata: {name}",
+      toast_skill_deleted: "Skill eliminata.",
       end_session: "Termina Sessione",
       end_session_tip: "Disconnette Live, spegne schermo e microfono",
       emergency_stop: "Stop Emergenza",
@@ -223,6 +259,11 @@
     toolLogMap: new Map(),
     selectedCallId: null,
     lastFocusBeforeModal: null,
+    deferredInstallPrompt: null,
+    skills: [],
+    selectedSkillSlug: null,
+    recording: false,
+    recPollTimer: null,
   };
 
   const el = {
@@ -237,6 +278,8 @@
     safetyAutoBtn: document.getElementById("safetyAutoBtn"),
     langBtns: Array.from(document.querySelectorAll(".lang-btn")),
     themeBtns: Array.from(document.querySelectorAll(".theme-btn")),
+    installAppBtn: document.getElementById("installAppBtn"),
+    openSkillsBtn: document.getElementById("openSkillsBtn"),
     openSettingsBtn: document.getElementById("openSettingsBtn"),
     endSessionBtn: document.getElementById("endSessionBtn"),
     emergencyStopBtn: document.getElementById("emergencyStopBtn"),
@@ -284,6 +327,20 @@
     cfgVoice: document.getElementById("cfgVoice"),
     cfgWorkspace: document.getElementById("cfgWorkspace"),
     cfgSafety: document.getElementById("cfgSafety"),
+    skillsModal: document.getElementById("skillsModal"),
+    closeSkillsBtn: document.getElementById("closeSkillsBtn"),
+    recGoalInput: document.getElementById("recGoalInput"),
+    recToggleBtn: document.getElementById("recToggleBtn"),
+    recStatusBadge: document.getElementById("recStatusBadge"),
+    skillsList: document.getElementById("skillsList"),
+    newSkillBtn: document.getElementById("newSkillBtn"),
+    skillEditorForm: document.getElementById("skillEditorForm"),
+    skillNameInput: document.getElementById("skillNameInput"),
+    skillModeSelect: document.getElementById("skillModeSelect"),
+    skillDescInput: document.getElementById("skillDescInput"),
+    skillBodyInput: document.getElementById("skillBodyInput"),
+    deleteSkillBtn: document.getElementById("deleteSkillBtn"),
+    saveSkillBtn: document.getElementById("saveSkillBtn"),
     toastStack: document.getElementById("toastStack"),
   };
 
@@ -1099,6 +1156,144 @@
     }
   }
 
+  // Skills & Learning Modal
+  function renderSkillsList() {
+    el.skillsList.innerHTML = "";
+    if (!state.skills.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-cell";
+      empty.textContent = t("skills_empty");
+      el.skillsList.appendChild(empty);
+      return;
+    }
+    state.skills.forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "skill-item" + (s.slug === state.selectedSkillSlug ? " active" : "");
+      const title = document.createElement("span");
+      title.className = "skill-item-title";
+      title.textContent = s.name;
+      const meta = document.createElement("span");
+      meta.className = "skill-item-meta mono";
+      meta.textContent = `${s.mode} · ${s.slug}`;
+      btn.append(title, meta);
+      btn.addEventListener("click", () => loadSkillDetail(s.slug));
+      el.skillsList.appendChild(btn);
+    });
+  }
+
+  function clearSkillEditor() {
+    state.selectedSkillSlug = null;
+    el.skillNameInput.value = "";
+    el.skillModeSelect.value = "hybrid";
+    el.skillDescInput.value = "";
+    el.skillBodyInput.value = "";
+    el.deleteSkillBtn.disabled = true;
+    renderSkillsList();
+  }
+
+  async function loadSkills() {
+    try {
+      const data = await apiFetch("/api/skills");
+      state.skills = data.skills || [];
+      updateRecUi(data.recorder || { recording: false, event_count: 0 });
+      renderSkillsList();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function loadSkillDetail(slug) {
+    try {
+      const s = await apiFetch(`/api/skills/${encodeURIComponent(slug)}`);
+      state.selectedSkillSlug = s.slug;
+      el.skillNameInput.value = s.name || "";
+      el.skillModeSelect.value = s.mode || "hybrid";
+      el.skillDescInput.value = s.description || "";
+      el.skillBodyInput.value = s.body || "";
+      el.deleteSkillBtn.disabled = false;
+      renderSkillsList();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  function updateRecUi(rec) {
+    state.recording = Boolean(rec && rec.recording);
+    el.recToggleBtn.textContent = state.recording ? t("rec_stop") : t("rec_start");
+    el.recToggleBtn.className = state.recording ? "btn btn-danger" : "btn btn-accent";
+    if (state.recording) {
+      el.recStatusBadge.className = "badge badge-danger tabular";
+      el.recStatusBadge.textContent = `REC · ${rec.event_count || 0} ev`;
+      el.openSkillsBtn.classList.add("btn-danger-outline");
+    } else {
+      el.recStatusBadge.className = "badge tabular";
+      el.recStatusBadge.textContent = "IDLE";
+      el.openSkillsBtn.classList.remove("btn-danger-outline");
+    }
+  }
+
+  function startRecPolling() {
+    if (state.recPollTimer) window.clearInterval(state.recPollTimer);
+    state.recPollTimer = window.setInterval(async () => {
+      if (!state.recording) {
+        window.clearInterval(state.recPollTimer);
+        state.recPollTimer = null;
+        return;
+      }
+      try {
+        const st = await apiFetch("/api/skills/record/status");
+        updateRecUi(st);
+      } catch (_) {}
+    }, 1000);
+  }
+
+  async function toggleRecording() {
+    el.recToggleBtn.disabled = true;
+    try {
+      if (!state.recording) {
+        const goal = el.recGoalInput.value.trim();
+        const st = await apiFetch("/api/skills/record/start", {
+          method: "POST",
+          body: JSON.stringify({ goal }),
+        });
+        updateRecUi(st);
+        startRecPolling();
+        showToast(t("toast_rec_started"), "ok", 6000);
+      } else {
+        const goal = el.recGoalInput.value.trim();
+        const res = await apiFetch("/api/skills/record/stop", {
+          method: "POST",
+          body: JSON.stringify({ name: goal || "Learned Skill", goal, save: true }),
+        });
+        updateRecUi({ recording: false, event_count: 0 });
+        await loadSkills();
+        if (res.skill && res.skill.slug) {
+          await loadSkillDetail(res.skill.slug);
+          showToast(t("toast_rec_saved", { name: res.skill.name }), "ok", 5500);
+        }
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      el.recToggleBtn.disabled = false;
+    }
+  }
+
+  function openSkillsModal() {
+    state.lastFocusBeforeModal = document.activeElement;
+    el.skillsModal.classList.add("open");
+    loadSkills();
+    el.recGoalInput.focus();
+  }
+
+  function closeSkillsModal() {
+    el.skillsModal.classList.remove("open");
+    if (state.lastFocusBeforeModal && typeof state.lastFocusBeforeModal.focus === "function") {
+      state.lastFocusBeforeModal.focus();
+    }
+  }
+
   function trapModalFocus(ev) {
     if (!el.settingsModal.classList.contains("open") || ev.key !== "Tab") return;
     const focusables = el.settingsModal.querySelectorAll(
@@ -1182,6 +1377,73 @@
   });
 
   el.openSettingsBtn.addEventListener("click", openSettingsModal);
+  el.openSkillsBtn.addEventListener("click", openSkillsModal);
+  el.closeSkillsBtn.addEventListener("click", closeSkillsModal);
+  el.skillsModal.addEventListener("click", (ev) => {
+    if (ev.target === el.skillsModal) closeSkillsModal();
+  });
+  el.recToggleBtn.addEventListener("click", toggleRecording);
+  el.newSkillBtn.addEventListener("click", clearSkillEditor);
+
+  el.skillEditorForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    el.saveSkillBtn.disabled = true;
+    try {
+      const saved = await apiFetch("/api/skills", {
+        method: "POST",
+        body: JSON.stringify({
+          name: el.skillNameInput.value.trim(),
+          description: el.skillDescInput.value.trim(),
+          content: el.skillBodyInput.value,
+          mode: el.skillModeSelect.value,
+        }),
+      });
+      await loadSkills();
+      await loadSkillDetail(saved.slug);
+      showToast(t("toast_skill_saved", { name: saved.name }), "ok");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      el.saveSkillBtn.disabled = false;
+    }
+  });
+
+  el.deleteSkillBtn.addEventListener("click", async () => {
+    if (!state.selectedSkillSlug) return;
+    el.deleteSkillBtn.disabled = true;
+    try {
+      await apiFetch(`/api/skills/${encodeURIComponent(state.selectedSkillSlug)}`, { method: "DELETE" });
+      clearSkillEditor();
+      await loadSkills();
+      showToast(t("toast_skill_deleted"), "ok");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  // PWA Install & Service Worker
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();
+    state.deferredInstallPrompt = ev;
+    el.installAppBtn.style.display = "inline-flex";
+  });
+
+  window.addEventListener("appinstalled", () => {
+    state.deferredInstallPrompt = null;
+    el.installAppBtn.style.display = "none";
+  });
+
+  el.installAppBtn.addEventListener("click", async () => {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    await state.deferredInstallPrompt.userChoice.catch(() => {});
+    state.deferredInstallPrompt = null;
+    el.installAppBtn.style.display = "none";
+  });
   el.closeSettingsBtn.addEventListener("click", closeSettingsModal);
   el.cancelSettingsBtn.addEventListener("click", closeSettingsModal);
   el.settingsModal.addEventListener("click", (ev) => {
@@ -1248,6 +1510,14 @@
       if (ev.key === "Escape") {
         ev.preventDefault();
         closeSettingsModal();
+      }
+      return;
+    }
+
+    if (el.skillsModal.classList.contains("open")) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeSkillsModal();
       }
       return;
     }

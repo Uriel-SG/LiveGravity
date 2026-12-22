@@ -20,3 +20,4 @@ Updated: 2026-12-22 15:40 | Stack: Python 3.13, FastAPI, WebSocket, google-genai
 | T-02 | Click Precision 3-Tier | DONE | `tasks/task-002-precision-clicks.md` | Windows UIA (`desktop_click_element`), High-Res Vision `box_2d`, griglia 0-1000 + mirino |
 | T-03 | Gemini Light/Dark Restyle | DONE | `tasks/task-003-restyle.md` | Stile leggero Gemini Light/Dark + default Sistema, `Termina Sessione`, fix clipping viewport |
 | T-04 | Icona & GitHub Publish | DONE | `tasks/task-003-restyle.md` | Icona LiveGravity (`.png`/`.ico`/favicon), `create_shortcut.ps1`, push su `Uriel-SG/LiveGravity` |
+| T-05 | v2 PWA, Skills, Self-Verify, Shell | DONE | `tasks/task-004-v2-upgrade.md` | PWA installabile, SkillRecorder/`SKILL.md`, self-verification + titlebar guard + window ops, `shell_run` |

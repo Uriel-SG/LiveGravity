@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from backend.config import AppSettings, load_settings, mask_api_key, save_settings
 from backend.live_bridge import LiveBridgeSession, build_live_config, build_tool_declarations
 from backend.main import create_app
-from backend.tools import desktop, grounding
+from backend.tools import desktop, grounding, shell, skills
 from backend.tools.antigravity import AntigravityRunner
 
 
@@ -102,6 +102,13 @@ def test_live_config_and_tool_declarations() -> None:
     assert "desktop_list_elements" in names
     assert "desktop_click_element" in names
     assert "desktop_locate_and_click" in names
+    assert "desktop_list_windows" in names
+    assert "desktop_focus_window" in names
+    assert "desktop_close_window" in names
+    assert "shell_run" in names
+    assert "skill_list" in names
+    assert "skill_read" in names
+    assert "skill_save" in names
     assert "desktop_type_text" in names
     assert "antigravity_run_task" in names
     cfg = build_live_config(AppSettings(gemini_api_key="dummy-key-123456", gemini_voice="Kore"))
@@ -251,3 +258,85 @@ def test_fastapi_routes(tmp_path: Path) -> None:
     r_stop = client.post("/api/emergency-stop")
     assert r_stop.status_code == 200
     assert r_stop.json()["status"] == "ok"
+
+    # PWA routes
+    assert client.get("/manifest.webmanifest").status_code == 200
+    assert client.get("/sw.js").status_code == 200
+    assert client.get("/static/icon-192.png").status_code == 200
+    assert client.get("/static/icon-512.png").status_code == 200
+
+
+def test_titlebar_close_guard_and_scroll_verification(monkeypatch: pytest.MonkeyPatch) -> None:
+    from PIL import Image
+
+    # Identical thumbs -> 0.0% diff; different thumbs -> > 0% diff
+    black = Image.new("L", (320, 200), 0)
+    white = Image.new("L", (320, 200), 255)
+    assert desktop.compute_diff_pct(black, black) == 0.0
+    assert desktop.compute_diff_pct(black, white) == 100.0
+
+    # Scroll warning when screen didn't move and focus is trapped in Edit control
+    monkeypatch.setattr(desktop, "capture_screen_thumb", lambda: black)
+    monkeypatch.setattr(desktop, "get_active_window_title", lambda: "LinkedIn - Chrome")
+    monkeypatch.setattr(desktop, "get_focused_control_info", lambda: {"name": "Search", "type": "Edit"})
+    ver = desktop._build_verification("scroll", "LinkedIn - Chrome", black, settle_sec=0)
+    assert ver["screen_changed"] is False
+    assert "did NOT scroll" in ver["warning"]
+    assert "Search" in ver["warning"]
+
+    # Titlebar Close button must be blocked by default to avoid closing whole browser
+    monkeypatch.setattr(
+        desktop,
+        "_collect_uia_elements",
+        lambda **kw: [
+            {
+                "name": "Chiudi",
+                "type": "Button",
+                "automation_id": "Close",
+                "x_px": 1900,
+                "y_px": 15,
+                "x_norm": 990,
+                "y_norm": 12,
+                "rect": [1880, 0, 1920, 32],
+                "interactive": True,
+                "in_titlebar": True,
+            }
+        ],
+    )
+    monkeypatch.setattr(desktop, "_collect_desktop_icons", lambda **kw: [])
+    monkeypatch.setattr(desktop, "_collect_taskbar_elements", lambda **kw: [])
+
+    blocked = desktop.desktop_find_element("Chiudi")
+    assert blocked["found"] is False
+    assert blocked["blocked_titlebar_close"] is True
+
+    allowed = desktop.desktop_find_element("Chiudi", allow_window_close=True)
+    assert allowed["found"] is True
+
+
+def test_shell_run_and_skills_crud(tmp_path: Path) -> None:
+    res = asyncio.run(shell.shell_run("Write-Output 'LIVEGRAVITY_SHELL_OK'", shell="powershell"))
+    assert res["status"] == "ok"
+    assert "LIVEGRAVITY_SHELL_OK" in res["stdout"]
+
+    skills_dir = tmp_path / "skills"
+    saved = skills.skill_save(
+        name="Weekly Export",
+        description="Exports weekly CSV report",
+        content="# Weekly Export\n1. Open app\n2. Click Export",
+        mode="hybrid",
+        skills_dir=skills_dir,
+    )
+    assert saved["slug"] == "weekly-export"
+    assert len(skills.skill_list(skills_dir)) == 1
+
+    read = skills.skill_read("weekly-export", skills_dir)
+    assert read["found"] is True
+    assert "Click Export" in read["body"]
+
+    app = create_app(env_path=tmp_path / ".env", skills_dir=skills_dir)
+    client = TestClient(app)
+    assert client.get("/api/skills").status_code == 200
+    assert client.get("/api/skills/weekly-export").status_code == 200
+    assert client.delete("/api/skills/weekly-export").json()["status"] == "deleted"
+    assert skills.skill_list(skills_dir) == []
