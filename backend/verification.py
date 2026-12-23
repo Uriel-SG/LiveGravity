@@ -169,7 +169,7 @@ _ANNOUNCES_RE = re.compile(
     r"(?:mi sposto|scorro|scrollo|scendo|salgo|risalgo|torno|vado|apro|chiudo|clicco|premo|cerco|scrivo|inserisco|compilo|"
     r"seleziono|eseguo|avvio|lancio|creo|salvo|elimino|sposto|copio|incollo|modifico|aggiungo|registro|confermo|annullo|"
     r"imposto|ingrandisco|zoomo|controllo|verifico|leggo|provo|riprovo|procedo|continuo|proseguo)\b"
-    r"|(?:i'll|i will|i'm going to|let me|scrolling|opening|closing|clicking|searching|typing|going|trying)\b)",
+    r"|(?:i'll|i will|i'm going to|let me|scrolling|opening|closing|clicking|searching|typing|going|trying|verifying|checking|creating|saving|running|starting|looking)\b)",
     re.IGNORECASE,
 )
 
@@ -192,17 +192,30 @@ def promise_message(language: str, said: str) -> str:
     )
 
 
-def restart_message(language: str, request: str) -> str:
+def restart_message(language: str, request: str, new_model: bool = False) -> str:
+    """First words of a conversation that replaces a lost one: the user may not be looking at the page."""
     if language == "it":
-        return (
-            "[MESSAGGIO DI SISTEMA, non parla l'utente] La connessione è ripartita da zero e la conversazione precedente non è più "
-            f"disponibile. Ultima richiesta dell'utente: «{request}». Non eseguire nulla: di' in una frase che la connessione si era "
-            "interrotta e chiedi se deve completare quella richiesta."
+        why = "la quota del modello Gemini in uso è finita e ora risponde un altro modello" if new_model else "la connessione si era interrotta"
+        text = (
+            "[MESSAGGIO DI SISTEMA, non parla l'utente] La conversazione precedente non è più disponibile. "
+            f"Motivo da dire all'utente: {why}. Non usare strumenti adesso. "
         )
-    return (
-        "[SYSTEM MESSAGE, this is not the user] The connection restarted from scratch and the previous conversation is gone. "
-        f"The user's last request: \"{request}\". Do nothing: say in one sentence that the connection had dropped and ask whether "
-        "to complete that request."
+        if not request:
+            return text + "Dillo in una frase breve."
+        return text + (
+            f"Ultima richiesta dell'utente: «{request}». Di' il motivo in una frase breve e chiedi se deve completare quella "
+            "richiesta. Se risponde di sì, prima guarda lo stato reale: una parte può essere già fatta e non va ripetuta."
+        )
+    why = "the quota of the Gemini model in use ran out and another model is answering now" if new_model else "the connection had dropped"
+    text = (
+        "[SYSTEM MESSAGE, this is not the user] The previous conversation is gone. "
+        f"Reason to tell the user: {why}. Use no tools now. "
+    )
+    if not request:
+        return text + "Say it in one short sentence."
+    return text + (
+        f'The user\'s last request: "{request}". Give the reason in one short sentence and ask whether to complete that request. '
+        "If the answer is yes, look at the real state first: part of it may already be done and must not be repeated."
     )
 
 

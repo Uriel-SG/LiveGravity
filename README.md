@@ -245,7 +245,7 @@ Gemini quotas are counted **per model**, so LiveGravity changes model instead of
 flowchart TD
     A["Session with the model in .env"] --> B{"Connection lost?"}
     B -->|"quota exhausted"| C{"Another model<br/>not yet tried?"}
-    C -->|yes| D["Switch model<br/>new conversation, notice in the console"]
+    C -->|yes| D["Switch model, new conversation<br/>says so and asks about the last request"]
     D --> B
     C -->|no| E["Session ends with an error"]
     B -->|"network drop, session limit"| F["Reconnect with the resumption handle<br/>same conversation"]
@@ -256,7 +256,7 @@ flowchart TD
 
 | Event | Reaction | Conversation |
 | :--- | :--- | :--- |
-| Quota exhausted | Next model in the list | **Restarts**: it belongs to the old model. Repeat your last request |
+| Quota exhausted | Next model in the list | **Restarts**, because it belongs to the old model. The assistant says so aloud and asks whether to complete your last request |
 | Network drop, or the server closes the session | Reconnects with a resumption handle, up to 4 attempts in a row | Kept |
 | Gemini no longer recognises the session | New session on the same model, nothing is executed again | Restarts, and the assistant asks about your last request |
 | Context filling up with video | Sliding-window compression | Kept, oldest part dropped |
@@ -268,7 +268,7 @@ The order is the model chosen in the settings, then:
 2. `gemini-3.8-live`
 3. `gemini-2.5-flash-native-audio-latest`
 
-A model that ran out of quota is skipped for the rest of that session; the next session starts again from the chosen one. The console shows *"Gemini quota exhausted for X: continuing with Y"* and the name of the model in use. To change the list edit `FALLBACK_LIVE_MODELS` in `backend/live_bridge.py`.
+A model that ran out of quota is skipped for the rest of that session; the next session starts again from the chosen one. The console shows *"Gemini quota exhausted for X: continuing with Y"* and the name of the model in use. Actions still waiting are dropped; one already running finishes, and its result is passed on to the new conversation. To change the list edit `FALLBACK_LIVE_MODELS` in `backend/live_bridge.py`.
 
 ### Vision models (target search, inspector, skills)
 

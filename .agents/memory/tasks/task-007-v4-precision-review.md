@@ -44,3 +44,4 @@ Status: DONE su Windows, da validare dall'utente | Updated: 2026-12-23
 - Handle di ripresa scaduto ("session not found"): si riparte con una sessione nuova (`restart_message`), senza rieseguire nulla. Coperto solo dal codice, mai visto dal vivo dopo la modifica.
 - Ctrl+C bloccato su "Shutting down": una connessione resettata da Chrome (`ConnectionResetError` in `_call_connection_lost`) resta contata da asyncio (Python 3.12+ su Windows) e `wait_closed()` non finisce mai. `run.py` usa `timeout_graceful_shutdown`.
 - Win+L simulato è ignorato da Windows: `desktop_press_hotkey` lo traduce in `LockWorkStation`.
+- Cambio di modello per quota o conversazione persa: `_forget_conversation` annulla ciò che è in coda, lascia finire ciò che è in esecuzione (risultato passato con `add_context`), `restart_message` lo dice a voce e chiede se completare l'ultima richiesta.

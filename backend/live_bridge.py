@@ -699,6 +699,8 @@ class LiveBridgeSession:
         self._ws_send_lock = asyncio.Lock()
         self._ui_lock = asyncio.Lock()
         self._release_ui: dict[str, Callable[[], None]] = {}
+        self._conversation = 0  # grows when Gemini starts from scratch: older calls no longer mean anything to it
+        self._executing: set[str] = set()
         self._session: Any = None
         self._resume_handle: str | None = None
         self._reconnects = 0
@@ -1284,6 +1286,7 @@ class LiveBridgeSession:
         raw_args = getattr(call, "args", None)
         args = dict(raw_args) if isinstance(raw_args, dict) else {}
         started = time.perf_counter()
+        conversation = self._conversation
 
         async def report(status: str, result: dict[str, Any] | None = None) -> None:
             event: dict[str, Any] = {"type": "tool_event", "call_id": call_id, "tool": name, "args": args, "status": status}
@@ -1319,7 +1322,10 @@ class LiveBridgeSession:
             self.active_tool_tasks.pop(call_id, None)
 
         await report(status, result)
-        if result.get("status") != "halted":  # an answer would feed the loop
+        if conversation != self._conversation:
+            outcome = json.dumps(result, ensure_ascii=False, default=str)[:1500]
+            await self.add_context(f"[LiveGravity] {name}, started before the restart, has ended: {outcome}")
+        elif result.get("status") != "halted":  # an answer would feed the loop
             await self._send_tool_response(session, call_id, name, result)
         return result
 
@@ -1415,6 +1421,7 @@ class LiveBridgeSession:
         early = None
         if name == "shell_run" and call_id in self._release_ui:
             early = asyncio.get_running_loop().call_later(SHELL_QUEUE_SECONDS, self._release_ui[call_id])
+        self._executing.add(call_id)
         try:
             limit = None if name in UNQUEUED_TOOLS or name == "shell_run" else MAX_TOOL_SECONDS  # shell_run has its own
             async with asyncio.timeout(limit):
@@ -1422,6 +1429,7 @@ class LiveBridgeSession:
         except TimeoutError:
             result = {"status": "error", "error": f"No answer after {MAX_TOOL_SECONDS:.0f}s. Look at the screen before going on."}
         finally:
+            self._executing.discard(call_id)
             if early:
                 early.cancel()
 
@@ -1756,6 +1764,17 @@ class LiveBridgeSession:
                 )
             await self._forward("send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
 
+    def _forget_conversation(self) -> None:
+        """What waits in the queue or for a yes belongs to the lost conversation; what is already running finishes."""
+        self._conversation += 1
+        self._resume_handle = None
+        self._waiting_since = 0.0
+        self._cancel_check()
+        self.tracker.pending = False
+        for call_id, task in list(self.active_tool_tasks.items()):
+            if call_id not in self._executing and not task.done():
+                task.cancel()
+
     async def _switch_model(self) -> bool:
         """Moves to a model with quota left. The conversation restarts, because it belongs to the old model."""
         self._exhausted.add(self._model)
@@ -1763,7 +1782,8 @@ class LiveBridgeSession:
         if following is None:
             return False
         await self._ws_send_json({"type": "model_switched", "from": self._model, "to": following})
-        self._model, self._resume_handle, self._reconnects = following, None, 0
+        self._model, self._reconnects = following, 0
+        self._forget_conversation()
         return True
 
     async def run(self) -> None:
@@ -1772,7 +1792,7 @@ class LiveBridgeSession:
             http_options={"api_version": "v1beta"},
         )
         recv_browser: asyncio.Task[None] | None = None
-        restarted = False
+        restarted = ""
         stall_watch = asyncio.create_task(self._watch_stall())
         try:
             while not self._stopped:
@@ -1793,8 +1813,8 @@ class LiveBridgeSession:
                         if recv_browser is None:
                             recv_browser = asyncio.create_task(self._receive_from_browser())
                         if restarted:
-                            restarted = False
-                            text = restart_message(self.settings.language, self.tracker.request)
+                            text = restart_message(self.settings.language, self.tracker.request, restarted == "model")
+                            restarted = ""
                             await self._forward(
                                 "send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True
                             )
@@ -1816,13 +1836,15 @@ class LiveBridgeSession:
                         await self._ws_send_json({"type": "error", "message": str(error)})
                     break
                 if error is not None and "quota" in str(error).lower() and await self._switch_model():
+                    if recv_browser is not None:  # otherwise nobody has spoken yet: the notice in the page is enough
+                        restarted = "model"
                     continue
                 self._reconnects += 1
                 if self._resume_handle and re.search("session not found|expired", str(error), re.IGNORECASE):
                     # Gemini no longer knows the conversation: better a new one than a dead microphone.
-                    self._resume_handle = None
+                    self._forget_conversation()
                     if self._reconnects <= MAX_RECONNECTS:
-                        restarted = True
+                        restarted = "connection"
                         await self._ws_send_json({"type": "warning", "message": "Gemini lost the conversation: starting a new one."})
                         continue
                 if not self._resume_handle or self._reconnects > MAX_RECONNECTS:

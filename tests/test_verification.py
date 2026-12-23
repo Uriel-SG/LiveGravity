@@ -13,7 +13,7 @@ from backend import live_bridge
 from backend.config import AppSettings
 from backend.live_bridge import LiveBridgeSession
 from backend.tools import desktop, grounding, office, win32
-from backend.verification import MAX_CORRECTIONS, TaskTracker, announces_action
+from backend.verification import MAX_CORRECTIONS, TaskTracker, announces_action, restart_message
 
 
 class FakeWS:
@@ -299,6 +299,7 @@ def test_correction_never_reruns_a_command() -> None:
         ("Va bene. Torno leggermente indietro.", True),
         ("Ora apro la cartella.", True),
         ("I'll scroll down.", True),
+        ("Verifying the desktop status.", True),
         ("Ho chiuso la cartella.", False),
         ("Vedo perfettamente il tuo desktop.", False),
         ("Apro il file di oggi o quello di ieri?", False),
@@ -334,3 +335,44 @@ def test_promise_without_action_is_followed_up(monkeypatch: pytest.MonkeyPatch) 
         assert len(sent) == 1
 
     asyncio.run(scenario())
+
+
+def test_restart_message_names_the_reason_and_the_request() -> None:
+    switched = restart_message("it", "Crea l'ordine", new_model=True)
+    assert "quota" in switched and "Crea l'ordine" in switched and "chiedi se" in switched
+    assert "quota" not in restart_message("it", "Crea l'ordine")
+    assert "last request" not in restart_message("en", "", new_model=True)
+
+
+def test_new_conversation_drops_the_queue_and_keeps_what_is_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(win32, "is_session_locked", lambda: False)
+    done: list[str] = []
+    answers: list[str] = []
+    notes: list[str] = []
+
+    async def scenario() -> None:
+        bridge = LiveBridgeSession(websocket=None, settings=AppSettings(gemini_api_key="dummy-key-123456", safety_mode="auto"))  # type: ignore[arg-type]
+
+        async def dispatch(_id: str, name: str, *_a: Any, **_k: Any) -> dict[str, Any]:
+            await asyncio.sleep(0.1)
+            done.append(name)
+            return {"status": "ok"}
+
+        async def respond(_session: Any, call_id: str, *_a: Any) -> None:
+            answers.append(call_id)
+
+        async def note(text: str) -> None:
+            notes.append(text)
+
+        monkeypatch.setattr(bridge, "_dispatch_tool", dispatch)
+        monkeypatch.setattr(bridge, "_send_tool_response", respond)
+        monkeypatch.setattr(bridge, "add_context", note)
+        calls = [SimpleNamespace(id=str(i), name=n, args={}) for i, n in enumerate(["dom_list_elements", "desktop_list_windows"])]
+        bridge._spawn_tool_calls(None, calls)
+        await asyncio.sleep(0.05)
+        assert await bridge._switch_model()
+        await asyncio.sleep(0.2)
+        assert not bridge.active_tool_tasks and not bridge._ui_lock.locked()
+
+    asyncio.run(scenario())
+    assert done == ["dom_list_elements"] and answers == [] and len(notes) == 1
