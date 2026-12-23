@@ -775,7 +775,16 @@ def _collect_uia_elements(
             root_rect = None
         root_is_browser = _is_browser_window(getattr(root, "Name", "") or get_active_window_title())
 
-        queue: deque[tuple[Any, int]] = deque([(root, 0)])
+        start_node = root
+        if root_is_browser and scope == "foreground":
+            try:
+                doc = root.DocumentControl(searchDepth=12)
+                if doc.Exists(0, 0) and doc.GetChildren():
+                    start_node = doc
+            except Exception:
+                start_node = root
+
+        queue: deque[tuple[Any, int]] = deque([(start_node, 0)])
         visited = 0
 
         while queue and visited < max_nodes and len(results) < max_elements:
@@ -916,10 +925,12 @@ def desktop_find_element(
     elif sc == "desktop":
         candidates = _collect_desktop_icons(filter_text=query) + _collect_taskbar_elements(filter_text=query)
     else:
-        # auto: search foreground, then desktop icons, then taskbar
+        # auto: search foreground app/page first, then Desktop icons.
+        # Do NOT silently fall back to Windows Taskbar when a foreground app/browser is active
+        # (prevents clicking Windows Notifications or tray chevron instead of bottom-right web widgets!).
         candidates = _collect_uia_elements(filter_text=query, control_type=control_type, max_elements=30, scope="foreground")
-        candidates.extend(_collect_desktop_icons(filter_text=query))
-        candidates.extend(_collect_taskbar_elements(filter_text=query, max_elements=20))
+        if not candidates:
+            candidates.extend(_collect_desktop_icons(filter_text=query))
 
     if not candidates and control_type:
         candidates = _collect_uia_elements(filter_text=query, control_type="", max_elements=30, scope="foreground")

@@ -446,3 +446,20 @@ def test_smart_safety_visual_anchor_and_som(tmp_path: Path, monkeypatch: pytest.
     meta, _ = som.desktop_som_snapshot()
     assert meta["count"] == 1
     assert som.get_som_mark(1)["name"] == "Quantità"
+
+    # 4. Taskbar exclusion & 2-stage zoom coordinate mapping
+    assert grounding._is_taskbar_target("messaggio chat LinkedIn in basso a destra") is False
+    assert grounding._is_taskbar_target("Windows Start button on taskbar") is True
+    # Crop at (1440, 668) size 480x480; box_2d [400, 400, 600, 600] -> center 500,500 -> (1440+240, 668+240)
+    assert grounding.map_crop_box_to_screen(1440, 668, 480, 480, [400, 400, 600, 600]) == (1680, 908)
+
+    # scope="auto" must NOT fall back to Windows Taskbar when foreground app/browser is active
+    monkeypatch.setattr(desktop, "_collect_uia_elements", lambda **kw: [])
+    monkeypatch.setattr(desktop, "_collect_desktop_icons", lambda **kw: [])
+    monkeypatch.setattr(
+        desktop,
+        "_collect_taskbar_elements",
+        lambda **kw: [{"name": "Notifiche", "type": "TaskbarButton", "x_px": 1880, "y_px": 1180, "x_norm": 979, "y_norm": 984, "interactive": True}],
+    )
+    assert desktop.desktop_find_element("Notifiche", scope="auto")["found"] is False
+    assert desktop.desktop_find_element("Notifiche", scope="desktop")["found"] is True
