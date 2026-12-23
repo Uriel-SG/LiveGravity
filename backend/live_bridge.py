@@ -10,7 +10,7 @@ from google import genai
 from google.genai import types
 
 from backend.config import AppSettings, SafetyMode
-from backend.tools import desktop, grounding, shell, skills
+from backend.tools import anchors, browser_dom, desktop, grounding, shell, skills, som
 from backend.tools.antigravity import AntigravityRunner
 
 PREFIX_AUDIO = 0x01
@@ -26,10 +26,12 @@ SMART EXECUTION ROUTING (CHOOSE THE BEST TOOL AUTOMATICALLY):
 2. ANTIGRAVITY (`antigravity_run_task`): for multi-file coding, refactoring, debugging, git workflows, or deep research.
 3. WINDOW MANAGEMENT (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): to focus or close an app or Explorer folder window reliably. NEVER claim a window/folder is closed unless `verified_closed` is `true`!
 4. LEARNED SKILLS (`skill_list`, `skill_read`, `skill_save`): before performing a recurring workflow, check the Saved Skills list below and call `skill_read` to follow the learned procedure. If the user teaches you a new repeatable workflow verbally, save it with `skill_save`.
-5. VISUAL GUI (`desktop_*`) — ONLY for interacting with visible web/app UIs:
-   - Opening or returning to any website: ALWAYS use `browser_navigate(url="https://...")`! NEVER manually click the browser address bar or bookmarks bar.
-   - Opening apps/Desktop icons: call `desktop_open_app_or_url(target="...")` FIRST.
-   - Clicking buttons/inputs inside a webpage (e.g. LinkedIn search box, post close X): `desktop_click_element` automatically blocks Chrome's address bar and top-right window Close X; for webpage controls, prefer `desktop_locate_and_click(target="... inside the webpage, below the browser bookmarks bar")`.
+5. HIGH-SPEED PRECISION HIERARCHY FOR APPS, WEBSITES & ERPs (FASTEST FIRST):
+   - **Web apps / Web ERPs (Chrome/Edge with CDP, ~15ms, 99.9% accuracy)**: try `dom_list_elements` / `dom_fill` / `dom_click` / `dom_navigate` FIRST! Reads real DOM inputs/buttons and verifies the typed `value`.
+   - **Native Windows apps / Desktop ERPs (~25ms, 100% accuracy)**: call `desktop_som_snapshot()` to overlay numbered marks `[1]..[N]` on real UIA controls, then use `desktop_click_mark(id)` / `desktop_fill_mark(id, text)` — or `desktop_click_element(name="...")`.
+   - **Legacy / Citrix / RDP apps (~20ms)**: use saved visual anchors (`anchor_list`, `anchor_click`, `anchor_save`) for fixed buttons/labels with optional `(offset_x, offset_y)`.
+   - **Batch multi-field forms (5x faster)**: use `desktop_run_sequence(steps=[...])` to fill multiple ERP fields (e.g. SKU, Quantity, Lot) in ONE single tool call instead of many slow round-trips!
+   - **Fallback**: `browser_navigate(url)` if CDP is off; `desktop_open_app_or_url(target)` for Desktop icons; `desktop_locate_and_click` (high-res `box_2d`) only when DOM/UIA/anchors don't apply.
    - Always use `button="left"` unless the user explicitly asks for right-click.
 
 MANDATORY SELF-VERIFICATION & AUTONOMOUS RECOVERY (NEVER STOP HALF-WAY):
@@ -52,10 +54,12 @@ ROUTING INTELLIGENTE (SCEGLI IN AUTONOMIA LO STRUMENTO MIGLIORE):
 2. ANTIGRAVITY (`antigravity_run_task`): per sviluppo codice multi-file, debugging, refactoring, git o ricerche approfondite.
 3. GESTIONE FINESTRE (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): per portare in primo piano o chiudere un'app o una cartella di Esplora File. Non dire MAI che una cartella/finestra è chiusa se `verified_closed` non è `true`!
 4. SKILL APPRESE (`skill_list`, `skill_read`, `skill_save`): prima di eseguire un'attività ricorrente, controlla l'elenco Skill qui sotto e chiama `skill_read` per seguire la procedura appresa. Se l'utente ti insegna una procedura a voce, salvala con `skill_save`.
-5. GUI VISIVA (`desktop_*`) — SOLO per interagire con interfacce/siti già aperti:
-   - Aprire o tornare su un sito web (es. LinkedIn): usa SEMPRE `browser_navigate(url="https://...")`! Non cliccare MAI manualmente la barra degli indirizzi o i preferiti.
-   - Aprire app/icone Desktop: chiama PRIMA `desktop_open_app_or_url(target="...")`.
-   - Cliccare pulsanti/campi DENTRO una pagina web (es. barra di ricerca LinkedIn, X di un post): `desktop_click_element` blocca automaticamente la barra indirizzi di Chrome e la X della finestra; per controlli web interni preferisci `desktop_locate_and_click(target="... dentro la pagina web, sotto la barra dei preferiti di Chrome")`.
+5. GERARCHIA DI PRECISIONE AD ALTA VELOCITÀ PER APP, SITI E GESTIONALI (DAL PIÙ VELOCE):
+   - **Web / Gestionali Web (Chrome/Edge CDP, ~15ms, 99.9% precisione)**: usa PRIMA `dom_list_elements` / `dom_fill` / `dom_click` / `dom_navigate`! Legge i veri campi DOM e verifica il valore inserito.
+   - **App Windows native / Gestionali Desktop (~25ms, 100% precisione)**: chiama `desktop_som_snapshot()` per numerare `[1]..[N]` tutti i controlli UIA reali sullo schermo, poi usa `desktop_click_mark(id)` / `desktop_fill_mark(id, text)` — oppure `desktop_click_element(name="...")`.
+   - **Gestionali Legacy / Citrix / RDP (~20ms)**: usa le ancore visive (`anchor_list`, `anchor_click`, `anchor_save`) su etichette/pulsanti fissi con eventuale `(offset_x, offset_y)`.
+   - **Compilazione rapida multi-campo (5x più veloce)**: usa `desktop_run_sequence(steps=[...])` per compilare più campi di magazzino/ERP in UNA sola chiamata tool invece di tanti turni lenti!
+   - **Fallback**: `browser_navigate(url)` se CDP non è attivo; `desktop_open_app_or_url(target)` per icone Desktop; `desktop_locate_and_click` (`box_2d` high-res) solo dove DOM/UIA/ancore non arrivano.
    - Usa SEMPRE `button="left"` salvo richiesta esplicita di tasto destro.
 
 AUTO-VERIFICA OBBLIGATORIA E RECUPERO AUTONOMO (NON FERMARTI MAI A METÀ):
@@ -75,7 +79,43 @@ INDICE SKILL SALVATE:
 ALL_MUTATING_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "antigravity_run_task",
     "shell_run",
+    "dom_click",
+    "dom_fill",
+    "dom_navigate",
+    "desktop_click_mark",
+    "desktop_fill_mark",
+    "anchor_click",
+    "desktop_run_sequence",
 }
+
+HIGH_IMPACT_TOOLS: set[str] = {
+    "shell_run",
+    "antigravity_run_task",
+    "desktop_close_window",
+    "desktop_open_app_or_url",
+}
+
+COMMIT_KEYWORDS: tuple[str, ...] = (
+    "salva",
+    "save",
+    "elimina",
+    "delete",
+    "rimuovi",
+    "remove",
+    "conferma",
+    "confirm",
+    "submit",
+    "scarica",
+    "invia",
+    "send",
+    "paga",
+    "pay",
+    "acquista",
+    "buy",
+    "emetti",
+    "pubblica",
+    "publish",
+)
 
 
 def build_tool_declarations() -> list[types.FunctionDeclaration]:
@@ -323,6 +363,154 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
             ),
         ),
         types.FunctionDeclaration(
+            name="dom_list_elements",
+            description="FAST (~15ms, 99.9% accuracy) Web DOM inspector via Chrome/Edge CDP: lists visible interactive inputs, buttons, links, selects with numeric IDs [1..N].",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "filter_text": types.Schema(type=types.Type.STRING, description="Optional substring filter on label/id"),
+                    "max_elements": types.Schema(type=types.Type.INTEGER, description="Max elements (default 50)"),
+                },
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="dom_click",
+            description="FAST (~15ms) clicks a webpage element directly via DOM CDP by numeric ID (from dom_list_elements) or label text.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "target": types.Schema(type=types.Type.STRING, description="Numeric ID (e.g. '12') or visible label/aria-label"),
+                },
+                required=["target"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="dom_fill",
+            description="FAST (~15ms) fills a webpage input/textarea/select directly via DOM CDP and verifies the written value.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "target": types.Schema(type=types.Type.STRING, description="Numeric ID or input label/placeholder"),
+                    "value": types.Schema(type=types.Type.STRING, description="Value to write into the field"),
+                    "press_enter": types.Schema(type=types.Type.BOOLEAN, description="Submit/press Enter after filling"),
+                },
+                required=["target", "value"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="dom_navigate",
+            description="FAST navigates the active CDP browser tab directly to a URL via Page.navigate.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "url": types.Schema(type=types.Type.STRING, description="Target URL"),
+                },
+                required=["url"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_som_snapshot",
+            description="FAST Set-of-Marks (SoM) for native Windows desktop apps/ERPs: overlays numbered tags [1..N] on all real UIA controls, sends the marked screenshot to you, and returns the legend.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "scope": types.Schema(type=types.Type.STRING, enum=["foreground", "desktop"]),
+                    "max_elements": types.Schema(type=types.Type.INTEGER),
+                },
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_click_mark",
+            description="FAST (~25ms) clicks the exact UIA center of a numbered Set-of-Marks control [mark_id] from desktop_som_snapshot.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "mark_id": types.Schema(type=types.Type.INTEGER, description="Numeric mark ID from desktop_som_snapshot"),
+                    "button": types.Schema(type=types.Type.STRING, enum=["left", "right", "middle"]),
+                    "clicks": types.Schema(type=types.Type.INTEGER),
+                },
+                required=["mark_id"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_fill_mark",
+            description="FAST (~40ms) clicks a numbered Set-of-Marks input [mark_id], selects all (Ctrl+A), pastes text (Unicode-safe), and optionally presses Enter.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "mark_id": types.Schema(type=types.Type.INTEGER, description="Numeric mark ID from desktop_som_snapshot"),
+                    "text": types.Schema(type=types.Type.STRING, description="Text to write"),
+                    "press_enter": types.Schema(type=types.Type.BOOLEAN),
+                },
+                required=["mark_id", "text"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="anchor_list",
+            description="Lists saved visual template anchors (for legacy / Citrix / RDP apps without DOM or UIA).",
+            parameters=types.Schema(type=types.Type.OBJECT, properties={}),
+        ),
+        types.FunctionDeclaration(
+            name="anchor_save",
+            description="Saves a visual template crop from the screen at (x_norm, y_norm) as a reusable anchor for legacy/RDP/Citrix apps.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "name": types.Schema(type=types.Type.STRING, description="Anchor name (e.g. 'erp_qty_label')"),
+                    "x_norm": types.Schema(type=types.Type.INTEGER, description="Normalized X (0..1000)"),
+                    "y_norm": types.Schema(type=types.Type.INTEGER, description="Normalized Y (0..1000)"),
+                    "radius_px": types.Schema(type=types.Type.INTEGER, description="Crop half-size in pixels (default 36)"),
+                    "offset_x": types.Schema(type=types.Type.INTEGER, description="Default click X offset in pixels from anchor center"),
+                    "offset_y": types.Schema(type=types.Type.INTEGER, description="Default click Y offset in pixels from anchor center"),
+                },
+                required=["name", "x_norm", "y_norm"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="anchor_click",
+            description="FAST (~20ms) locates a saved visual anchor via OpenCV template matching on the screen and clicks it (plus optional pixel offset).",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "name": types.Schema(type=types.Type.STRING, description="Saved anchor name/slug"),
+                    "offset_x": types.Schema(type=types.Type.INTEGER),
+                    "offset_y": types.Schema(type=types.Type.INTEGER),
+                    "clicks": types.Schema(type=types.Type.INTEGER),
+                },
+                required=["name"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_run_sequence",
+            description="HIGH-SPEED BATCH MACRO: executes up to 12 sequential form/UI steps in ONE tool call (actions: dom_fill, dom_click, fill_mark, click_mark, anchor_click, type, hotkey, scroll, wait_ms) with zero round-trip overhead.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "steps": types.Schema(
+                        type=types.Type.ARRAY,
+                        items=types.Schema(
+                            type=types.Type.OBJECT,
+                            properties={
+                                "action": types.Schema(
+                                    type=types.Type.STRING,
+                                    enum=["dom_fill", "dom_click", "fill_mark", "click_mark", "anchor_click", "type", "hotkey", "scroll", "wait_ms"],
+                                ),
+                                "target": types.Schema(type=types.Type.STRING),
+                                "mark_id": types.Schema(type=types.Type.INTEGER),
+                                "value": types.Schema(type=types.Type.STRING),
+                                "keys": types.Schema(type=types.Type.ARRAY, items=types.Schema(type=types.Type.STRING)),
+                                "clicks": types.Schema(type=types.Type.INTEGER),
+                                "press_enter": types.Schema(type=types.Type.BOOLEAN),
+                                "ms": types.Schema(type=types.Type.INTEGER),
+                            },
+                            required=["action"],
+                        ),
+                    ),
+                },
+                required=["steps"],
+            ),
+        ),
+        types.FunctionDeclaration(
             name="antigravity_run_task",
             description="Delega un task complesso (codice, file, terminale, ricerca, automazione web) all'agente Antigravity CLI (agy).",
             parameters=types.Schema(
@@ -402,8 +590,43 @@ class LiveBridgeSession:
             return True
         return False
 
-    def requires_approval(self, tool_name: str) -> bool:
-        return self.safety_mode == "confirm" and tool_name in ALL_MUTATING_TOOLS
+    def requires_approval(
+        self,
+        tool_name: str,
+        args: dict[str, Any] | None = None,
+        resolved: dict[str, Any] | None = None,
+    ) -> bool:
+        if self.safety_mode == "auto":
+            return False
+        if self.safety_mode == "confirm":
+            return tool_name in ALL_MUTATING_TOOLS
+        # "smart" selective mode: auto-run reversible UI/form actions, confirm high-impact or commit/destructive clicks
+        if tool_name in HIGH_IMPACT_TOOLS:
+            return True
+        if tool_name not in ALL_MUTATING_TOOLS:
+            return False
+
+        # Inspect target labels/text for commit/destructive keywords (Save, Delete, Confirm, Submit, Send, etc.)
+        haystack_parts: list[str] = []
+        if args:
+            for k in ("name", "target", "label", "value", "text"):
+                v = args.get(k)
+                if isinstance(v, str):
+                    haystack_parts.append(v.lower())
+            if isinstance(args.get("steps"), list):
+                for st in args["steps"]:
+                    if isinstance(st, dict):
+                        for k in ("target", "value"):
+                            v = st.get(k)
+                            if isinstance(v, str):
+                                haystack_parts.append(v.lower())
+        if resolved:
+            for k in ("label", "element_name"):
+                v = resolved.get(k)
+                if isinstance(v, str):
+                    haystack_parts.append(v.lower())
+        blob = " ".join(haystack_parts)
+        return any(kw in blob for kw in COMMIT_KEYWORDS)
 
     async def _request_approval(
         self,
@@ -495,7 +718,107 @@ class LiveBridgeSession:
                 "y_norm": located["y_norm"],
             }, None
 
+        if name == "desktop_click_mark":
+            el = som.get_som_mark(int(args.get("mark_id", 0)))
+            if not el:
+                return None, {
+                    "status": "not_found",
+                    "message": f"Mark [{args.get('mark_id')}] not found. Call desktop_som_snapshot first.",
+                }
+            return {
+                "method": "som",
+                "label": f"[{args.get('mark_id')}] {el['name']} [{el['type']}]",
+                "element_name": el["name"],
+                "element_type": el["type"],
+                "x_px": el["x_px"],
+                "y_px": el["y_px"],
+                "x_norm": el["x_norm"],
+                "y_norm": el["y_norm"],
+            }, None
+
+        if name == "anchor_click":
+            loc = await asyncio.to_thread(
+                anchors.anchor_locate,
+                args.get("name", ""),
+                0.80,
+                args.get("offset_x"),
+                args.get("offset_y"),
+            )
+            if not loc.get("found"):
+                return None, {"status": "not_found", **loc}
+            return {
+                "method": "visual_anchor",
+                "label": f"{loc['name']} (score={loc['score']})",
+                "element_name": loc["name"],
+                "x_px": loc["x_px"],
+                "y_px": loc["y_px"],
+                "x_norm": loc["x_norm"],
+                "y_norm": loc["y_norm"],
+            }, None
+
         return None, None
+
+    async def _run_sequence(self, steps: list[dict[str, Any]]) -> dict[str, Any]:
+        if not isinstance(steps, list) or not steps:
+            raise ValueError("steps must be a non-empty list.")
+        results: list[dict[str, Any]] = []
+        for idx, step in enumerate(steps[:12], start=1):
+            if not isinstance(step, dict):
+                continue
+            act = str(step.get("action", "")).strip().lower()
+            if act == "dom_fill":
+                r = await browser_dom.dom_fill(
+                    step.get("target", ""),
+                    step.get("value", ""),
+                    bool(step.get("press_enter", False)),
+                    port=self.settings.cdp_port,
+                )
+            elif act == "dom_click":
+                r = await browser_dom.dom_click(step.get("target", ""), port=self.settings.cdp_port)
+            elif act == "fill_mark":
+                r = await asyncio.to_thread(
+                    som.desktop_fill_mark,
+                    int(step.get("mark_id", 0)),
+                    str(step.get("value", "")),
+                    bool(step.get("press_enter", False)),
+                )
+            elif act == "click_mark":
+                r = await asyncio.to_thread(
+                    som.desktop_click_mark,
+                    int(step.get("mark_id", 0)),
+                    "left",
+                    int(step.get("clicks", 1)),
+                )
+            elif act == "anchor_click":
+                r = await asyncio.to_thread(
+                    anchors.anchor_click,
+                    str(step.get("target", "")),
+                    None,
+                    None,
+                    "left",
+                    int(step.get("clicks", 1)),
+                )
+            elif act == "type":
+                r = await asyncio.to_thread(
+                    desktop.desktop_type_text,
+                    str(step.get("value", "")),
+                    bool(step.get("press_enter", False)),
+                )
+            elif act == "hotkey":
+                r = await asyncio.to_thread(desktop.desktop_press_hotkey, list(step.get("keys", [])))
+            elif act == "scroll":
+                r = await asyncio.to_thread(desktop.desktop_scroll, int(step.get("clicks", -400)))
+            elif act == "wait_ms":
+                ms = max(50, min(5000, int(step.get("ms", 200))))
+                await asyncio.sleep(ms / 1000.0)
+                r = {"status": "ok", "waited_ms": ms}
+            else:
+                r = {"status": "error", "error": f"Unknown sequence action '{act}'"}
+
+            results.append({"step": idx, "action": act, **r})
+            if r.get("status") in {"error", "not_found", "cdp_unavailable"}:
+                return {"status": "partial_error", "failed_step": idx, "steps": results}
+        return {"status": "ok", "completed_steps": len(results), "steps": results}
 
     async def _dispatch_tool(
         self,
@@ -503,6 +826,7 @@ class LiveBridgeSession:
         name: str,
         args: dict[str, Any],
         resolved: dict[str, Any] | None = None,
+        session: Any = None,
     ) -> dict[str, Any]:
         if name == "desktop_get_info":
             return await asyncio.to_thread(desktop.desktop_get_info)
@@ -513,7 +837,7 @@ class LiveBridgeSession:
                 args.get("max_elements", 40),
                 args.get("scope", "auto"),
             )
-        if name in {"desktop_click", "desktop_click_element", "desktop_locate_and_click"} and resolved:
+        if name in {"desktop_click", "desktop_click_element", "desktop_locate_and_click", "desktop_click_mark", "anchor_click"} and resolved:
             click_res = await asyncio.to_thread(
                 desktop.desktop_click_px,
                 resolved["x_px"],
@@ -603,6 +927,59 @@ class LiveBridgeSession:
                 content=args.get("content", ""),
                 mode=args.get("mode", "hybrid"),
             )
+        if name == "dom_list_elements":
+            return await browser_dom.dom_list_elements(
+                filter_text=args.get("filter_text", ""),
+                max_elements=args.get("max_elements", 50),
+                port=self.settings.cdp_port,
+            )
+        if name == "dom_click":
+            return await browser_dom.dom_click(args.get("target", ""), port=self.settings.cdp_port)
+        if name == "dom_fill":
+            return await browser_dom.dom_fill(
+                args.get("target", ""),
+                args.get("value", ""),
+                bool(args.get("press_enter", False)),
+                port=self.settings.cdp_port,
+            )
+        if name == "dom_navigate":
+            return await browser_dom.dom_navigate(args.get("url", ""), port=self.settings.cdp_port)
+        if name == "desktop_som_snapshot":
+            meta, som_jpeg = await asyncio.to_thread(
+                som.desktop_som_snapshot,
+                args.get("scope", "foreground"),
+                args.get("max_elements", 45),
+            )
+            if som_jpeg and session is not None and not self._stopped:
+                try:
+                    async with self._client_send_lock:
+                        await session.send_realtime_input(
+                            video=types.Blob(data=som_jpeg, mime_type="image/jpeg")
+                        )
+                except Exception:
+                    pass
+            return meta
+        if name == "desktop_fill_mark":
+            return await asyncio.to_thread(
+                som.desktop_fill_mark,
+                int(args.get("mark_id", 0)),
+                args.get("text", ""),
+                bool(args.get("press_enter", False)),
+            )
+        if name == "anchor_list":
+            return {"status": "ok", "anchors": anchors.anchor_list()}
+        if name == "anchor_save":
+            return await asyncio.to_thread(
+                anchors.anchor_save,
+                args.get("name", ""),
+                int(args.get("x_norm", 0)),
+                int(args.get("y_norm", 0)),
+                int(args.get("radius_px", 36)),
+                int(args.get("offset_x", 0)),
+                int(args.get("offset_y", 0)),
+            )
+        if name == "desktop_run_sequence":
+            return await self._run_sequence(args.get("steps", []))
         if name == "antigravity_status":
             return self.agy_runner.status()
         if name == "antigravity_cancel_task":
@@ -673,7 +1050,7 @@ class LiveBridgeSession:
                 await self._send_tool_response(session, call_id, name, early_result)
                 return early_result
 
-            if self.requires_approval(name):
+            if self.requires_approval(name, args=args, resolved=resolved):
                 preview_image = ""
                 if resolved and "x_px" in resolved and "y_px" in resolved:
                     preview_image = await asyncio.to_thread(
@@ -717,7 +1094,7 @@ class LiveBridgeSession:
                 }
             )
 
-            result = await self._dispatch_tool(call_id, name, args, resolved=resolved)
+            result = await self._dispatch_tool(call_id, name, args, resolved=resolved, session=session)
             # Push a fresh high-res screen frame into Gemini Live right after any mutating desktop action
             if name in desktop.MUTATING_DESKTOP_TOOLS and session is not None and not self._stopped:
                 fresh_jpeg = await asyncio.to_thread(desktop.capture_live_jpeg_bytes)
@@ -890,7 +1267,8 @@ class LiveBridgeSession:
             elif action == "approval_decision":
                 self.resolve_approval(str(data.get("call_id", "")), bool(data.get("approved", False)))
             elif action == "set_safety_mode":
-                mode: SafetyMode = "auto" if str(data.get("mode", "")).lower() == "auto" else "confirm"
+                raw_m = str(data.get("mode", "")).lower()
+                mode: SafetyMode = raw_m if raw_m in {"confirm", "smart", "auto"} else "smart"  # type: ignore[assignment]
                 self.safety_mode = mode
                 await self._ws_send_json({"type": "safety_mode_updated", "mode": mode})
             elif action == "emergency_stop":

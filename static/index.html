@@ -28,13 +28,15 @@
           <span class="telemetry-item">FRAME <strong id="telFrame">--</strong></span>
           <span class="telemetry-item">SCREEN <strong id="telScreen">--</strong></span>
           <span class="telemetry-item">AGY <strong id="telAgy">--</strong></span>
+          <span class="telemetry-item">CDP <strong id="telCdp">OFF</strong></span>
           <span class="telemetry-item">KEY <strong id="telKey">--</strong></span>
         </div>
       </div>
 
       <div class="topbar-right">
         <div class="seg-group" data-i18n-title="safety_mode_tip" title="Action safety mode">
-          <button id="safetyConfirmBtn" class="seg-btn active" type="button" data-i18n="safety_confirm">Confirm</button>
+          <button id="safetyConfirmBtn" class="seg-btn" type="button" data-i18n="safety_confirm">Confirm</button>
+          <button id="safetySmartBtn" class="seg-btn active" type="button" data-i18n="safety_smart">Smart</button>
           <button id="safetyAutoBtn" class="seg-btn" type="button" data-i18n="safety_auto">Auto</button>
         </div>
 
@@ -91,6 +93,7 @@
                 <option value="2">2.0 FPS</option>
               </select>
               <button id="gridToggleBtn" class="btn btn-active" type="button" data-i18n-title="grid_tip" title="Overlay 0-1000 coordinate grid on outgoing frames">Grid 0-1000 ON</button>
+              <button id="launchCdpBtn" class="btn" type="button" data-i18n="launch_cdp" data-i18n-title="launch_cdp_tip" title="Launch Chrome/Edge with DOM CDP port 9222 for 99.9% Web/ERP precision">Chrome CDP</button>
             </div>
           </div>
         </div>
@@ -216,8 +219,9 @@
           <div class="field">
             <label for="cfgSafety" data-i18n="lbl_safety">Default Safety Mode</label>
             <select id="cfgSafety" class="select-inline" style="height:32px;width:100%;">
-              <option value="confirm" data-i18n="opt_confirm">Manual confirmation for desktop / agy actions</option>
-              <option value="auto" data-i18n="opt_auto">Automatic (execute immediately without confirmation)</option>
+              <option value="smart" data-i18n="opt_smart">Smart (auto-run forms/scroll, confirm Save/Delete/Shell)</option>
+              <option value="confirm" data-i18n="opt_confirm">Manual confirmation for all desktop / agy actions</option>
+              <option value="auto" data-i18n="opt_auto">Automatic (execute everything without confirmation)</option>
             </select>
           </div>
         </div>

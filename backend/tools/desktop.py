@@ -32,7 +32,7 @@ except Exception:
     auto = None
 
 pyautogui.FAILSAFE = True
-pyautogui.PAUSE = 0.08
+pyautogui.PAUSE = 0.02
 
 SAFE_WINDOWS_APPS: dict[str, str] = {
     "notepad": "notepad.exe",
@@ -240,7 +240,7 @@ def _build_verification(
     action_kind: str,
     before_win: str,
     before_thumb: Image.Image | None,
-    settle_sec: float = 0.28,
+    settle_sec: float = 0.14,
 ) -> dict[str, Any]:
     if settle_sec > 0:
         time.sleep(settle_sec)
@@ -304,7 +304,7 @@ def desktop_click_px(
     nx, ny = screen_to_norm(cx, cy)
     before_win = get_active_window_title()
     before_thumb = capture_screen_thumb()
-    pyautogui.moveTo(cx, cy, duration=0.12)
+    pyautogui.moveTo(cx, cy, duration=0.04)
     pyautogui.click(x=cx, y=cy, button=btn, clicks=click_count)
     verification = _build_verification("click", before_win, before_thumb)
     return {
@@ -334,7 +334,7 @@ def desktop_click(
 
 def desktop_move(x: int, y: int) -> dict[str, Any]:
     px, py = norm_to_screen(x, y)
-    pyautogui.moveTo(px, py, duration=0.12)
+    pyautogui.moveTo(px, py, duration=0.04)
     return {"status": "ok", "x_norm": x, "y_norm": y, "x_px": px, "y_px": py}
 
 

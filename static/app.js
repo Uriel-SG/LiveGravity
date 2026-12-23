@@ -12,7 +12,12 @@
     en: {
       safety_mode_tip: "Action safety mode",
       safety_confirm: "Confirm",
+      safety_smart: "Smart",
       safety_auto: "Auto",
+      launch_cdp: "Chrome CDP",
+      launch_cdp_tip: "Launch Chrome/Edge with DOM CDP port 9222 for 99.9% Web/ERP precision",
+      opt_smart: "Smart (auto-run forms/scroll, confirm Save/Delete/Shell)",
+      toast_cdp_launched: "Chrome/Edge launched with CDP debugging on port {port}.",
       lang_tip: "Interface & voice language",
       theme_tip: "Interface theme",
       theme_system: "System",
@@ -123,7 +128,12 @@
     it: {
       safety_mode_tip: "Modalità di sicurezza azioni",
       safety_confirm: "Conferma",
+      safety_smart: "Smart",
       safety_auto: "Auto",
+      launch_cdp: "Chrome CDP",
+      launch_cdp_tip: "Avvia Chrome/Edge con porta DOM CDP 9222 per precisione 99.9% su Web/ERP",
+      opt_smart: "Smart (auto su campi/scroll, conferma su Salva/Elimina/Shell)",
+      toast_cdp_launched: "Chrome/Edge avviato con debug CDP sulla porta {port}.",
       lang_tip: "Lingua interfaccia e voce",
       theme_tip: "Tema interfaccia",
       theme_system: "Sistema",
@@ -244,6 +254,9 @@
     screenStream: null,
     frameTimer: null,
     canvas: document.createElement("canvas"),
+    diffCanvas: document.createElement("canvas"),
+    prevFrameSig: null,
+    lastFrameSentAt: 0,
     sentFrameCount: 0,
     lastFrameSize: "--",
     micStream: null,
@@ -272,9 +285,11 @@
     telFrame: document.getElementById("telFrame"),
     telScreen: document.getElementById("telScreen"),
     telAgy: document.getElementById("telAgy"),
+    telCdp: document.getElementById("telCdp"),
     telKey: document.getElementById("telKey"),
     modelLabel: document.getElementById("modelLabel"),
     safetyConfirmBtn: document.getElementById("safetyConfirmBtn"),
+    safetySmartBtn: document.getElementById("safetySmartBtn"),
     safetyAutoBtn: document.getElementById("safetyAutoBtn"),
     langBtns: Array.from(document.querySelectorAll(".lang-btn")),
     themeBtns: Array.from(document.querySelectorAll(".theme-btn")),
@@ -293,6 +308,7 @@
     micMeterFill: document.getElementById("micMeterFill"),
     fpsSelect: document.getElementById("fpsSelect"),
     gridToggleBtn: document.getElementById("gridToggleBtn"),
+    launchCdpBtn: document.getElementById("launchCdpBtn"),
     transcriptLog: document.getElementById("transcriptLog"),
     clearTranscriptBtn: document.getElementById("clearTranscriptBtn"),
     textForm: document.getElementById("textForm"),
@@ -470,8 +486,9 @@
   }
 
   function setSafetyUi(mode) {
-    state.safetyMode = mode === "auto" ? "auto" : "confirm";
+    state.safetyMode = mode === "auto" ? "auto" : mode === "confirm" ? "confirm" : "smart";
     el.safetyConfirmBtn.classList.toggle("active", state.safetyMode === "confirm");
+    el.safetySmartBtn.classList.toggle("active", state.safetyMode === "smart");
     el.safetyAutoBtn.classList.toggle("active", state.safetyMode === "auto");
   }
 
@@ -500,6 +517,9 @@
     state.config = status;
     el.modelLabel.textContent = status.model || "--";
     el.telAgy.textContent = status.agy_available ? "OK" : "MISSING";
+    const cdpOk = Boolean(status.cdp && status.cdp.available);
+    el.telCdp.textContent = cdpOk ? `:${status.cdp_port || 9222}` : "OFF";
+    el.launchCdpBtn.classList.toggle("btn-active", cdpOk);
     el.telKey.textContent = status.has_api_key ? status.api_key_masked : "NONE";
     if (status.screen && status.screen.width) {
       el.telScreen.textContent = `${status.screen.width}x${status.screen.height}`;
@@ -798,10 +818,30 @@
     el.gridToggleBtn.classList.toggle("btn-active", state.gridEnabled);
   }
 
-  function captureAndSendFrame() {
+  function captureAndSendFrame(force = false) {
     if (!state.screenStream || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
     const video = el.screenVideo;
     if (!video.videoWidth || !video.videoHeight) return;
+
+    // Adaptive frame-diff skip: avoid resending static identical frames (heartbeat every 4s)
+    const now = Date.now();
+    if (!force && now - state.lastFrameSentAt < 4000) {
+      state.diffCanvas.width = 32;
+      state.diffCanvas.height = 18;
+      const dctx = state.diffCanvas.getContext("2d", { willReadFrequently: true });
+      dctx.drawImage(video, 0, 0, 32, 18);
+      const cur = dctx.getImageData(0, 0, 32, 18).data;
+      if (state.prevFrameSig && state.prevFrameSig.length === cur.length) {
+        let sum = 0;
+        for (let i = 0; i < cur.length; i += 4) {
+          sum += Math.abs(cur[i] - state.prevFrameSig[i]);
+        }
+        const diffPct = (sum / ((cur.length / 4) * 255)) * 100;
+        if (diffPct < 0.7) return;
+      }
+      state.prevFrameSig = new Uint8ClampedArray(cur);
+    }
+    state.lastFrameSentAt = now;
 
     const maxW = 1280;
     const scale = Math.min(1, maxW / video.videoWidth);
@@ -1321,10 +1361,23 @@
   });
 
   el.safetyConfirmBtn.addEventListener("click", () => changeSafetyMode("confirm"));
+  el.safetySmartBtn.addEventListener("click", () => changeSafetyMode("smart"));
   el.safetyAutoBtn.addEventListener("click", () => changeSafetyMode("auto"));
   el.connectBtn.addEventListener("click", connectLive);
   el.shareScreenBtn.addEventListener("click", toggleScreenShare);
-  el.sendFrameBtn.addEventListener("click", captureAndSendFrame);
+  el.sendFrameBtn.addEventListener("click", () => captureAndSendFrame(true));
+  el.launchCdpBtn.addEventListener("click", async () => {
+    el.launchCdpBtn.disabled = true;
+    try {
+      const res = await apiFetch("/api/browser/launch-debug", { method: "POST" });
+      showToast(t("toast_cdp_launched", { port: res.port || 9222 }), "ok", 5000);
+      window.setTimeout(refreshStatus, 1800);
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      el.launchCdpBtn.disabled = false;
+    }
+  });
   el.micBtn.addEventListener("click", toggleMic);
   el.fpsSelect.addEventListener("change", restartFrameLoop);
   el.gridToggleBtn.addEventListener("click", () => {

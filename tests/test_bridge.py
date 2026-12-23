@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from backend.config import AppSettings, load_settings, mask_api_key, save_settings
 from backend.live_bridge import LiveBridgeSession, build_live_config, build_tool_declarations
 from backend.main import create_app
-from backend.tools import desktop, grounding, shell, skills
+from backend.tools import anchors, desktop, grounding, shell, skills, som
 from backend.tools.antigravity import AntigravityRunner
 
 
@@ -111,6 +111,13 @@ def test_live_config_and_tool_declarations() -> None:
     assert "skill_list" in names
     assert "skill_read" in names
     assert "skill_save" in names
+    assert "dom_list_elements" in names
+    assert "dom_click" in names
+    assert "dom_fill" in names
+    assert "desktop_som_snapshot" in names
+    assert "desktop_click_mark" in names
+    assert "anchor_click" in names
+    assert "desktop_run_sequence" in names
     assert "desktop_type_text" in names
     assert "antigravity_run_task" in names
     cfg = build_live_config(AppSettings(gemini_api_key="dummy-key-123456", gemini_voice="Kore"))
@@ -378,3 +385,64 @@ def test_shell_run_and_skills_crud(tmp_path: Path) -> None:
     assert client.get("/api/skills/weekly-export").status_code == 200
     assert client.delete("/api/skills/weekly-export").json()["status"] == "deleted"
     assert skills.skill_list(skills_dir) == []
+
+
+def test_smart_safety_visual_anchor_and_som(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cv2
+    import numpy as np
+
+    # 1. Smart selective safety mode
+    class DummyWS:
+        async def send_text(self, _d: str) -> None:
+            pass
+        async def send_bytes(self, _d: bytes) -> None:
+            pass
+
+    bridge = LiveBridgeSession(
+        websocket=DummyWS(),  # type: ignore[arg-type]
+        settings=AppSettings(gemini_api_key="dummy-key-123456", safety_mode="smart"),
+    )
+    assert bridge.requires_approval("desktop_scroll", {"clicks": -400}) is False
+    assert bridge.requires_approval("dom_fill", {"target": "Quantity", "value": "15"}) is False
+    assert bridge.requires_approval("dom_click", {"target": "Salva Movimento"}) is True
+    assert bridge.requires_approval("desktop_click_element", {"name": "Elimina riga"}) is True
+    assert bridge.requires_approval("shell_run", {"command": "dir"}) is True
+
+    # 2. OpenCV Visual Anchor template matching
+    anchors_dir = tmp_path / "anchors"
+    anchors_dir.mkdir()
+    rng = np.random.default_rng(42)
+    screen = rng.integers(0, 255, (300, 400, 3), dtype=np.uint8)
+    tpl = screen[110:150, 200:240]  # center at (220, 130)
+    cv2.imwrite(str(anchors_dir / "erp-qty.png"), cv2.cvtColor(tpl, cv2.COLOR_RGB2BGR))
+    (anchors_dir / "erp-qty.json").write_text('{"slug":"erp-qty","name":"ERP Qty","offset_x":50,"offset_y":0}', encoding="utf-8")
+    monkeypatch.setattr(desktop.pyautogui, "size", lambda: (400, 300))
+
+    loc = anchors.anchor_locate("erp-qty", anchors_dir=anchors_dir, screen_rgb=screen)
+    assert loc["found"] is True
+    assert loc["score"] >= 0.99
+    assert (loc["x_px"], loc["y_px"]) == (270, 130)  # 220 + offset_x=50
+
+    # 3. Set-of-Marks cache
+    monkeypatch.setattr(
+        desktop,
+        "_collect_uia_elements",
+        lambda **kw: [
+            {
+                "name": "Quantità",
+                "type": "Edit",
+                "automation_id": "txtQty",
+                "x_px": 300,
+                "y_px": 180,
+                "x_norm": 750,
+                "y_norm": 600,
+                "rect": [260, 165, 340, 195],
+                "interactive": True,
+                "in_titlebar": False,
+                "in_browser_chrome": False,
+            }
+        ],
+    )
+    meta, _ = som.desktop_som_snapshot()
+    assert meta["count"] == 1
+    assert som.get_som_mark(1)["name"] == "Quantità"

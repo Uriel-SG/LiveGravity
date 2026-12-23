@@ -26,7 +26,7 @@ PRESET_VOICES: list[str] = [
     "Aoede",
 ]
 
-SafetyMode = Literal["confirm", "auto"]
+SafetyMode = Literal["confirm", "smart", "auto"]
 LanguageCode = Literal["en", "it"]
 
 
@@ -37,7 +37,8 @@ class AppSettings(BaseModel):
     gemini_voice: str = "Kore"
     language: LanguageCode = "en"
     agy_workspace: str = ""
-    safety_mode: SafetyMode = "confirm"
+    safety_mode: SafetyMode = "smart"
+    cdp_port: int = Field(default=9222, ge=1, le=65535)
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1, le=65535)
 
@@ -63,8 +64,13 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
             return str(val).strip()
         return os.environ.get(name, default).strip()
 
-    raw_safety = _get("SAFETY_MODE", "confirm").lower()
-    safety_mode: SafetyMode = "auto" if raw_safety == "auto" else "confirm"
+    raw_safety = _get("SAFETY_MODE", "smart").lower()
+    if raw_safety == "auto":
+        safety_mode: SafetyMode = "auto"
+    elif raw_safety == "confirm":
+        safety_mode = "confirm"
+    else:
+        safety_mode = "smart"
 
     raw_lang = _get("APP_LANGUAGE", "en").lower()
     language: LanguageCode = "it" if raw_lang == "it" else "en"
@@ -75,6 +81,12 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
     except ValueError:
         port = 8765
 
+    raw_cdp = _get("CDP_PORT", "9222")
+    try:
+        cdp_port = int(raw_cdp)
+    except ValueError:
+        cdp_port = 9222
+
     return AppSettings(
         gemini_api_key=_get("GEMINI_API_KEY", ""),
         gemini_live_model=_get("GEMINI_LIVE_MODEL", "gemini-live-1") or "gemini-live-1",
@@ -83,6 +95,7 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         language=language,
         agy_workspace=_get("AGY_WORKSPACE", ""),
         safety_mode=safety_mode,
+        cdp_port=max(1, min(65535, cdp_port)),
         host=_get("HOST", "127.0.0.1") or "127.0.0.1",
         port=max(1, min(65535, port)),
     )
@@ -102,6 +115,7 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
         "language": "APP_LANGUAGE",
         "agy_workspace": "AGY_WORKSPACE",
         "safety_mode": "SAFETY_MODE",
+        "cdp_port": "CDP_PORT",
         "host": "HOST",
         "port": "PORT",
     }
@@ -114,7 +128,8 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
             # Never overwrite an existing key with an empty string unless explicitly cleared elsewhere.
             continue
         if field_name == "safety_mode":
-            value = "auto" if value.lower() == "auto" else "confirm"
+            low = value.lower()
+            value = low if low in {"confirm", "smart", "auto"} else "smart"
         if field_name == "language":
             value = "it" if value.lower() == "it" else "en"
         set_key(str(target), env_name, value, quote_mode="never")

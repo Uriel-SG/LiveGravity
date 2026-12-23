@@ -23,7 +23,7 @@ from backend.config import (
     save_settings,
 )
 from backend.live_bridge import LiveBridgeSession
-from backend.tools import desktop, skills
+from backend.tools import anchors, browser_dom, desktop, skills
 
 STATIC_DIR = PROJECT_ROOT / "static"
 
@@ -71,6 +71,7 @@ def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
         "preset_models": PRESET_MODELS,
         "preset_voices": PRESET_VOICES,
         "safety_mode": settings.safety_mode,
+        "cdp_port": settings.cdp_port,
         "agy_available": agy_path is not None,
         "agy_path": agy_path,
         "agy_workspace": settings.agy_workspace,
@@ -133,7 +134,18 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
 
     @app.get("/api/status")
     async def api_status() -> dict[str, Any]:
-        return _build_status_payload(app.state.env_path, len(app.state.active_sessions))
+        payload = _build_status_payload(app.state.env_path, len(app.state.active_sessions))
+        payload["cdp"] = await browser_dom.cdp_status(port=payload["cdp_port"])
+        payload["anchor_count"] = len(anchors.anchor_list())
+        return payload
+
+    @app.post("/api/browser/launch-debug")
+    async def api_launch_debug_browser() -> dict[str, Any]:
+        settings = load_settings(app.state.env_path)
+        res = await asyncio.to_thread(browser_dom.launch_debug_browser, settings.cdp_port)
+        if res.get("status") != "ok":
+            raise HTTPException(status_code=500, detail=res.get("error", "Failed to launch browser."))
+        return res
 
     @app.post("/api/config")
     async def api_config(payload: ConfigUpdateRequest) -> dict[str, Any]:
