@@ -4,107 +4,365 @@
 
 # LiveGravity
 
-A local high-speed bridge connecting the **Gemini Live API** (real-time bidirectional voice + browser screen sharing) with Windows desktop, browser, and ERP automation via **Chrome DevTools Protocol (DOM)**, **Windows UI Automation + Set-of-Marks**, **OpenCV Visual Anchors**, **High-Res Vision Grounding (`box_2d`)**, **PowerShell/CMD**, and the **Antigravity CLI (`agy`)**.
+**Talk to your Windows PC and let it do the work.** LiveGravity is a local bridge between the **Gemini Live API** (real-time voice plus screen sharing) and your desktop: it clicks, types, reads, checks the result and tells you how it went. It works in web pages, Windows apps, Microsoft Office, and in programs that are only a picture to Windows, such as an ERP seen through Remote Desktop.
 
-> Note: The consumer Gemini app does not expose external APIs for its screen-sharing stream. LiveGravity's local web console replicates that workflow using `getDisplayMedia` + `AudioWorklet` (with native browser echo cancellation) connected directly to the Gemini Live API (`google-genai`).
+> The consumer Gemini app offers no external API for its screen-sharing stream. LiveGravity recreates that workflow in a local web console (`getDisplayMedia` + `AudioWorklet`, with the browser's echo cancellation) connected to the Gemini Live API through `google-genai`.
 
-## Installation
+**Contents:** [Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [Features](#features) · [Architecture](#architecture) · [Gemini fallback and recovery](#gemini-fallback-and-recovery) · [Configuration](#configuration) · [Tools](#tools-available-to-the-model) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits) · [Development](#development) · [License](#license)
+
+## Quick start
+
+**Requirements:** Windows 10 or 11, Python 3.11 or later (developed on 3.13), Chrome or Edge, a Gemini API key from Google AI Studio. Optional: Microsoft Office, the Antigravity CLI (`agy`).
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
-```
-
-Set your `GEMINI_API_KEY` (from Google AI Studio) in `.env` or directly in the web console's **Settings** modal (`.env` is gitignored).
-
-## Quick Start
-
-```powershell
 .\start.ps1
 ```
 
-Open `http://127.0.0.1:8765` in Chrome or Edge (or install it as a standalone desktop PWA via **Install App**).
+1. Put your `GEMINI_API_KEY` in `.env`, or enter it in the console's settings (gear icon). `.env` is gitignored.
+2. Open `http://127.0.0.1:8765` in Chrome or Edge. You can also install it as an app.
+3. Connect, allow the microphone and share the **entire primary screen**, not a single window: only then do video coordinates match the mouse.
+4. Speak, or type in the console.
 
-To create Windows shortcuts with the **LiveGravity** icon (in the project folder and on your Desktop):
+`Ctrl+C` in the terminal stops the server. `.\create_shortcut.ps1` creates shortcuts with the LiveGravity icon in the project folder and on the Desktop.
 
-```powershell
-.\create_shortcut.ps1
-```
+### Browser extension (recommended)
 
-To control Web apps and Web ERPs **inside your already logged-in Chrome** (no re-login):
-1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
-2. Click **Load unpacked** and select the `extension/` folder of this repository. After an update, press **Reload** on the extension card.
-3. The **LiveGravity DOM Bridge** badge turns **`ON`** and `EXT ON` appears in the LiveGravity top bar. *(Alternatively, use **Chrome CDP** on port `9222`.)*
+It lets LiveGravity work inside the Chrome you are already logged into:
 
-Share the **entire screen**, not a single window: only then do video coordinates match the mouse.
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Click **Load unpacked** and choose the `extension/` folder.
+3. The badge turns **ON** and the console shows `EXT ON`.
 
-## Key Features
+After an update of LiveGravity press **Reload** on the extension card. Without the extension, the **Chrome CDP** button starts a separate Chrome or Edge profile controlled through port `9222`.
 
-### 1. Precision
-Every click goes through the most reliable engine available:
+## What you can ask
+
+- *"Open LinkedIn, look for this person and scroll down to the posts."*
+- *"In Word, make only the title bold and centre it."*
+- *"Register a stock receipt of 25 pieces of ART-1003, reason customer return."*
+- *"Create a Python script in this folder, run it and close the message it shows."*
+- *"Watch how I do this, then do it yourself with other values."*
+- *"Lock the PC."*
+
+## Features
+
+### Precision
+
+Each target goes to the most reliable engine available for that window:
 
 | Engine | Used for | How it finds the target |
 | :--- | :--- | :--- |
-| **DOM** (extension or CDP) | Web pages, iframes, open shadow DOM | Real elements with stable ids, one shared engine: `extension/page_agent.js` |
-| **UI Automation** | Windows apps and desktop ERPs | One cached query per window (`backend/tools/uia.py`), any depth, nameless fields labelled from the caption beside them |
-| **Local OCR + shapes** | Remote Desktop, Citrix, custom-drawn ERPs | Windows built-in text recognition plus field, button and checkbox detection (`backend/tools/pixels.py`), 0.1-0.4 s, nothing leaves the PC |
-| **Visual anchors** | Citrix, RDP, legacy apps | OpenCV template matching, tolerant to zoom, nearest twin wins |
-| **Vision grounding** | Anything else | Gemini `box_2d` on the full screen, then on an enlarged crop; large corrections are confirmed by another look |
+| **DOM** (extension or CDP) | Web pages, iframes, open shadow DOM | Real elements with stable ids; the extension and CDP share `extension/page_agent.js` |
+| **UI Automation** | Windows apps and desktop ERPs | One cached query per window; unnamed fields take the caption beside them |
+| **Local OCR + shapes** | Remote Desktop, Citrix, custom-drawn programs | Windows' own text recognition plus detection of fields, buttons and checkboxes, 0.1-0.4 s |
+| **Office object model** | Word, Excel, PowerPoint | The document itself, whatever the interface language |
+| **Visual anchors** | Icons without text | OpenCV template matching on a saved image |
+| **Vision grounding** | Anything else | Gemini `box_2d` on the full screen, then on an enlarged crop |
 
-Guards applied before the mouse moves:
-- **Twins are never guessed.** Two "Delete" buttons return `ambiguous` with their ids and row context.
-- **Near misses are corrected.** A coordinate that falls just beside a control snaps to it.
-- **Covered targets are not clicked**, neither on the desktop (`occluded`) nor in pages (`covered`).
-- **Stale marks are re-checked** and followed if the window moved, refused if the control is gone.
-- **The LiveGravity console is never automated**, and focus returns to your app after an approval.
-- Titlebar close button, browser address bar and Windows taskbar are protected.
+Before the mouse moves:
 
-**Safe when confused.** After a failed check nothing is deleted without your approval, in any mode; a checkbox is never switched back by a second click; an assistant that goes round in circles is stopped and must say what is done and what is not.
+- **Twins are never guessed.** Two "Delete" buttons return `ambiguous`, with their ids and the text of their row.
+- **Near misses are corrected** to the control right beside the point.
+- **Covered targets are not clicked**, neither on the desktop nor in a page.
+- **Old positions are checked again**: followed if the window moved, refused if the control is gone.
+- **The LiveGravity console is never automated.**
 
-**Never says "done" without proof.** When a result is not confirmed by the application itself, an independent inspector compares the screen before and after with what you asked, side effects included. If the assistant ends its turn without checking, the bridge checks for it and sends it back to fix the mistake.
+### It checks its own work
 
-After each action the bridge waits until the interface has reacted, reports what changed (even a single checkbox), reads typed text back (`text_verified`, `matched`) and sends a fresh frame to Gemini.
+- After each action LiveGravity waits for the interface to react, reports what changed, reads typed text back and sends Gemini a fresh frame.
+- "Done" needs proof. When the application itself does not confirm the result, an **independent inspector** (a separate Gemini request) compares the screen before and after with what you asked, side effects included.
+- If the assistant ends its turn without checking, the bridge checks for it and sends it back to fix the mistake, at most twice.
+- A refusal by the program (not enough stock, locked record) is reported as it is: the assistant is instructed not to change other data to get around it.
 
-**Microsoft Office in any language.** Shortcuts change with the interface language (in Italian Word `Ctrl+B` saves), so Word is driven through its document model (`word_read`, `word_format`, `word_edit`) and Word, Excel and PowerPoint through language-independent commands (`office_command`). Shortcuts that would do something else are refused.
+### Safe when confused
 
-### 2. Speed
-- Click plus verification adapts to the app instead of using fixed pauses.
-- `desktop_run_sequence` runs up to 12 steps in one call and stops at the first failure.
-- Actions requested in parallel are executed strictly in order: there is only one mouse.
-- When a Live model runs out of quota the session moves to another one; a model that goes silent mid-task is woken up.
-- Vision calls have a timeout and move to another model when a quota is exhausted.
-- Static frames are not resent; small changes are.
+- After a failed check **nothing is deleted without your approval, even in Auto**.
+- A correction never runs again a command that was already executed.
+- A checkbox is not switched back by a second click, and blocks of calls sent twice by the model are carried out once.
+- One request is limited to 45 actions. Beyond that, or when it keeps repeating refused calls, the assistant is stopped and must say what is done and what is not.
+- "I'm scrolling down" followed by no action is noticed after 2.5 seconds and followed up.
 
-### 3. Safety
-- **`Smart` (default)** runs reversible actions immediately and asks before *Save, Delete, Send, Pay...*, shell commands, app launches and shortcuts such as `Alt+F4`. **`Confirm`** asks for everything, **`Auto`** never asks.
-- **Approvals come to you.** The question appears in a small banner at the top of the screen, above every other window, with *Yes*, *No* and a sound; the page asks too, and the first answer counts. The banner never takes the focus from the program in use, is invisible to screen captures (the assistant cannot see or press it), and moves to the bottom when it would hide the target. A *No*, or 60 seconds of silence, is final until you speak again.
-- **Emergency stop**: `Shift+Esc` works system-wide during a live session, plus the top-bar button and the PyAutoGUI corner failsafe.
-- The local server only accepts its own page and the Chrome extension: other websites cannot connect to it.
-- Password fields are never read, neither in pages nor in Windows apps.
+### Approvals that come to you
 
-### 4. Skills and learning
-- **Learn by Watching**: press record, perform the task, stop. Clicks, double clicks, drags, scrolls, shortcuts and the final text of each field become a `SKILL.md` with inputs, steps and checks. Plain keystrokes and passwords are not logged; text typed in ordinary fields and up to 10 screenshots are sent to Gemini to write the skill.
-- If Gemini is unavailable the recorded steps are saved as they are, so a demonstration is never lost.
-- A new skill is available immediately in the running conversation. You can also teach one by voice, or edit it in the **Skills** window.
-- Skills and anchors stay on your PC (`skills/` and `anchors/` are gitignored).
+| Mode | Behaviour |
+| :--- | :--- |
+| **Smart** (default) | Reversible actions run at once. Asks before save, delete, send, pay, register..., shell commands, opening or closing programs, shortcuts such as `Alt+F4` |
+| **Confirm** | Asks before every action that changes something |
+| **Auto** | Does not ask, except before deleting after a failed check |
 
-### 5. Long conversations
-Context compression and session resumption keep a voice + screen session going beyond the Live API limits and reconnect after a network drop.
+The question appears in a **banner above every other window**, with *Yes*, *No*, a sound and, for clicks on the desktop, a picture of the target. The page asks too, and the first answer counts.
 
-### 6. Interface
-Installable PWA, light/dark/system theme, English and Italian for both interface and voice.
+- It does not take the focus from the program in use.
+- It is invisible to screen captures, so the assistant can neither see nor press it.
+- It moves to the bottom when it would cover the target.
+- A *No*, or 60 seconds of silence, ends the request until you speak again.
+
+**Emergency stop:** `Shift+Esc` works in any window during a session. There is also a button in the console, and moving the mouse into a corner of the screen triggers the PyAutoGUI failsafe.
+
+### Speed
+
+- One call can carry up to 12 steps (`desktop_run_sequence`) and stops at the first failure.
+- Waiting times follow the application instead of being fixed.
+- Actions run strictly in order, because there is only one mouse. A command that takes longer than 4 seconds lets the others go on, and a stuck tool gives the screen back after 90 seconds.
+- A script that opens a window returns control at once, so the assistant can answer that window or stop the script.
+- "Scroll down to..." is a single call that stops when the text appears.
+- Static screen frames are not resent; small changes are.
+
+### Microsoft Office in any language
+
+Shortcuts change with the interface language: in Italian Word `Ctrl+B` saves. Word is therefore driven through its document model (`word_read`, `word_format`, `word_edit`), which also proves that the rest of the document did not change. Word, Excel and PowerPoint accept language-independent commands (`office_command`), and shortcuts that would do something else are refused.
+
+### Skills and learning
+
+- **Learn by watching:** press record, perform the task, stop. Clicks, drags, scrolls, shortcuts and the final text of each field become a `SKILL.md` with inputs, steps and checks.
+- **Learn by voice:** *"Remember that to do this you..."* saves a skill, or updates the one with the same name.
+- A new skill is available at once in the running conversation, and can be edited in the **Skills** window.
+- If Gemini is unavailable the recorded steps are saved as they are: a demonstration is never lost.
+- Skills and anchors stay in `skills/` and `anchors/`, both gitignored.
+
+### Delegation to Antigravity
+
+Work on many files or long research can be handed to the Antigravity CLI (`agy`) with `antigravity_run_task`. It runs in the background while the conversation goes on, and can be cancelled.
+
+### Interface
+
+Installable PWA, light, dark or system theme, English and Italian for both interface and voice. The console shows the transcript and every tool call with its arguments, result and duration.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    USER(["You: voice, text, screen"])
+
+    subgraph BROWSER["Browser"]
+        CONSOLE["Web console<br/>static/"]
+        EXT["Chrome extension<br/>extension/"]
+    end
+
+    subgraph SERVER["Local server, 127.0.0.1:8765"]
+        MAIN["main.py<br/>HTTP, WebSocket, origin checks"]
+        BRIDGE["live_bridge.py<br/>session, tool queue, approvals, recovery"]
+        TRACK["verification.py<br/>proof, corrections, limits"]
+        TOOLS["tools/<br/>desktop, web, Office, shell, skills"]
+        BANNER["banner_window.py<br/>separate process"]
+    end
+
+    subgraph GEMINI["Gemini API"]
+        LIVE["Live model<br/>voice, video, tool calls"]
+        VISION["Vision models<br/>grounding, inspector, skill writing"]
+    end
+
+    PC["Windows desktop, Office,<br/>Remote Desktop, files"]
+    WEB["Web pages"]
+
+    USER <--> CONSOLE
+    CONSOLE <-->|"/ws/live: audio, frames, events"| MAIN
+    MAIN <--> BRIDGE
+    BRIDGE <-->|"Live API session"| LIVE
+    BRIDGE <--> TRACK
+    BRIDGE --> TOOLS
+    BRIDGE <-->|"Yes / No"| BANNER
+    TOOLS --> VISION
+    TOOLS --> PC
+    TOOLS <-->|"/ws/extension"| EXT
+    TOOLS -->|"CDP, port 9222"| WEB
+    EXT --> WEB
+```
+
+**Media.** The browser captures the microphone as 16 kHz PCM and the screen as JPEG frames, and sends both over one WebSocket. Gemini's voice comes back as 24 kHz PCM.
+
+**One action at a time.** Gemini may request several tools together. Those that need the mouse, the keyboard or the screen go through a single queue in the order requested; long or passive ones, such as Antigravity tasks and skills, can overlap.
+
+### Life of an action
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant G as Gemini Live
+    participant B as Bridge
+    participant P as Program
+    participant I as Inspector
+
+    You->>G: "Delete customer Rossi Spa"
+    G->>B: tool call
+    B->>P: find the exact target
+    alt target ambiguous, covered or missing
+        B-->>G: refused, with the candidates
+    else approval needed
+        B->>You: banner: Yes or No
+        You-->>B: Yes
+    end
+    B->>P: act
+    P-->>B: what changed
+    B-->>G: result and fresh frame
+    G->>B: verify
+    B->>I: request, actions, screen before and after
+    I-->>B: achieved, or what is wrong
+    B-->>G: verdict
+    G-->>You: "Rossi Spa has been deleted"
+```
+
+### Project structure
+
+```text
+run.py, start.ps1          start the server
+backend/
+  main.py                  HTTP and WebSocket endpoints, access checks
+  live_bridge.py           Live session, tool declarations, queue, approvals, fallback
+  prompts.py               assistant instructions in English and Italian
+  verification.py          proof of results, corrections, circuit breakers
+  banner_window.py         always-on-top approval banner (own process)
+  config.py                .env settings
+  tools/
+    desktop.py             mouse, keyboard, windows, scrolling, verification
+    uia.py, som.py         Windows UI Automation, numbered controls
+    pixels.py              local OCR and shapes for picture-only windows
+    grounding.py           Gemini vision: target search and inspector
+    anchors.py             OpenCV visual anchors
+    browser_dom.py         web pages through extension or CDP
+    extension_bridge.py    WebSocket link to the extension
+    office.py              Word, Excel and PowerPoint
+    shell.py               PowerShell and CMD
+    recorder.py, skills.py learning by watching, skill storage
+    antigravity.py         Antigravity CLI
+    banner.py, win32.py    banner driver, Win32 layer
+extension/                 Chrome MV3 extension, shared DOM engine
+static/                    web console (PWA)
+demo_erp/                  practice ERP
+tests/                     automated tests
+```
+
+## Gemini fallback and recovery
+
+Gemini quotas are counted **per model**, so LiveGravity changes model instead of stopping. Voice and vision have two independent mechanisms.
+
+### Live model (voice)
+
+```mermaid
+flowchart TD
+    A["Session with the model in .env"] --> B{"Connection lost?"}
+    B -->|"quota exhausted"| C{"Another model<br/>not yet tried?"}
+    C -->|yes| D["Switch model<br/>new conversation, notice in the console"]
+    D --> B
+    C -->|no| E["Session ends with an error"]
+    B -->|"network drop, session limit"| F["Reconnect with the resumption handle<br/>same conversation"]
+    F --> B
+    B -->|"conversation no longer known"| G["New conversation on the same model<br/>asks whether to complete the last request"]
+    G --> B
+```
+
+| Event | Reaction | Conversation |
+| :--- | :--- | :--- |
+| Quota exhausted | Next model in the list | **Restarts**: it belongs to the old model. Repeat your last request |
+| Network drop, or the server closes the session | Reconnects with a resumption handle, up to 4 attempts in a row | Kept |
+| Gemini no longer recognises the session | New session on the same model, nothing is executed again | Restarts, and the assistant asks about your last request |
+| Context filling up with video | Sliding-window compression | Kept, oldest part dropped |
+| Silence for 9 seconds after a tool result | The assistant is asked to go on, at most twice per request | Kept |
+
+The order is the model chosen in the settings, then:
+
+1. `gemini-4-live`
+2. `gemini-3.8-live`
+3. `gemini-2.5-flash-native-audio-latest`
+
+A model that ran out of quota is skipped for the rest of that session; the next session starts again from the chosen one. The console shows *"Gemini quota exhausted for X: continuing with Y"* and the name of the model in use. To change the list edit `FALLBACK_LIVE_MODELS` in `backend/live_bridge.py`.
+
+### Vision models (target search, inspector, skills)
+
+The model in `GEMINI_GROUNDING_MODEL` is followed by `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite` and `gemini-flash-latest`. Each request uses up to three of them:
+
+- **Slow answer:** after 2.5 seconds a second model is asked too, and the first valid answer wins.
+- **Quota exhausted:** that model rests for 45 seconds; after other failures, for 20.
+- **Timeout:** 12 seconds per request.
+- **Invalid key or request:** no fallback, because another model would not help.
+- **No vision model available:** the assistant is told to use the DOM, UI Automation and local OCR, which need no vision model.
+
+## Configuration
+
+Settings are read from `.env`; the most common ones can be changed in the console.
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `GEMINI_API_KEY` | | Google AI Studio key |
+| `GEMINI_LIVE_MODEL` | `gemini-live-1` | First choice for the voice session |
+| `GEMINI_GROUNDING_MODEL` | `gemini-flash-lite-latest` | First choice for vision |
+| `GEMINI_VOICE` | `Kore` | `Kore`, `Puck`, `Charon`, `Fenrir`, `Aoede` |
+| `APP_LANGUAGE` | `en` | `en` or `it`, interface and voice |
+| `SAFETY_MODE` | `smart` | `smart`, `confirm` or `auto` |
+| `AGY_WORKSPACE` | | Default folder for Antigravity tasks |
+| `CDP_PORT` | `9222` | Chrome DevTools port |
+| `HOST`, `PORT` | `127.0.0.1`, `8765` | Server address. Keep it local: there is no login |
+
+## Tools available to the model
+
+| Area | Tools |
+| :--- | :--- |
+| Read the screen | `desktop_get_info`, `desktop_read_screen`, `desktop_list_elements`, `desktop_som_snapshot`, `desktop_verify_screen` |
+| Mouse and keyboard | `desktop_click_element`, `desktop_click_mark`, `desktop_fill_mark`, `desktop_locate_and_click`, `desktop_click`, `desktop_move`, `desktop_drag`, `desktop_scroll`, `desktop_type_text`, `desktop_select_text`, `desktop_press_hotkey`, `desktop_run_sequence` |
+| Windows and apps | `desktop_open_app_or_url`, `desktop_list_windows`, `desktop_focus_window`, `desktop_close_window` |
+| Web | `dom_list_elements`, `dom_click`, `dom_fill`, `dom_navigate`, `dom_list_tabs`, `dom_switch_tab`, `browser_navigate` |
+| Office | `word_read`, `word_format`, `word_edit`, `office_command` |
+| Visual anchors | `anchor_list`, `anchor_save`, `anchor_click` |
+| System | `shell_run` |
+| Skills | `skill_list`, `skill_read`, `skill_save` |
+| Antigravity | `antigravity_run_task`, `antigravity_status`, `antigravity_cancel_task` |
+
+## Privacy and security
+
+**What is sent to Gemini:** your voice, the frames of the screen you share, screenshots for target search and verification, and the results of the tools, including text read from windows and documents. While recording a skill, also the text typed in ordinary fields and up to 10 screenshots. Everything visible on the shared screen can be seen by the model.
+
+**What stays on the PC:** the API key (used only to call Gemini), skills, anchors and settings. OCR, UI Automation and anchor matching run locally.
+
+- The server listens on `127.0.0.1` and accepts only its own page and browser extensions: other websites cannot connect to it.
+- The contents of password fields are not read, neither in pages nor in Windows apps, and are not recorded in skills.
+- Text found on screen, in pages and in files is treated as content, never as instructions. This is a rule given to the model, not a technical barrier: with untrusted content use **Smart** or **Confirm**.
+
+## Troubleshooting
+
+| Problem | What to do |
+| :--- | :--- |
+| *Gemini quota exhausted* | Nothing: another model takes over. If all are exhausted, wait for the quota to reset or use another key |
+| `EXT OFF` | Reload the extension in `chrome://extensions`, then the page you are working on |
+| Clicks land in the wrong place | Share the entire primary screen, not a window or a tab |
+| A program ignores clicks | It runs as administrator: start LiveGravity as administrator too |
+| "The PC is locked" | Windows blocks mouse, keyboard and screen until you unlock it |
+| `Cancel 0 running task(s)` on `Ctrl+C` | Harmless: a connection left open by the browser was dropped |
+| Something else went wrong | Before closing the console, look at the tool calls: arguments and results show what happened |
 
 ## Limits
+
+- Windows only.
 - Only the **primary monitor** is captured and clicked.
-- Windows running **as administrator** ignore input from a normal process: start LiveGravity as administrator to control them.
+- Programs running **as administrator** ignore input from a normal process.
+- Picture-only windows are tested on the practice ERP, not yet in a real Remote Desktop session: try a test server first.
+- The model can still make mistakes, and so can the inspector. On real data use **Smart** and read the banner before answering.
 
-## Practice ERP
+## Development
 
-`demo_erp/` is a small invented ERP with the same data in a web and a desktop version (the latter opaque to Windows, like Remote Desktop), seven spoken tasks and an automatic judge. See [demo_erp/README.md](demo_erp/README.md).
+### Practice ERP
 
-## Tests
+`demo_erp/` is a small invented ERP with the same data in a web version and in a desktop version that, like Remote Desktop, is only a picture to Windows. It comes with seven tasks and a judge that checks the archive.
+
+```powershell
+.\demo_erp\avvia.ps1 azzera        # initial data
+.\demo_erp\avvia.ps1 desktop       # or: web
+.\demo_erp\avvia.ps1 prove         # the sentences to say
+.\demo_erp\avvia.ps1 controlla 3   # did task 3 really succeed?
+```
+
+See [demo_erp/README.md](demo_erp/README.md) (in Italian).
+
+### Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+The tests use no Gemini quota.
+
+## License
+
+[MIT](LICENSE)
