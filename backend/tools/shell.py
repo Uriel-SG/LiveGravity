@@ -1,10 +1,36 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import tempfile
+import time
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
+
+from backend.tools import win32
 
 MAX_OUTPUT_CHARS = 4000
+
+
+def _read(stream: IO[bytes]) -> str:
+    stream.seek(0)
+    return stream.read().decode("utf-8", errors="replace").strip()
+
+
+def _clip(text: str) -> str:
+    return text[:MAX_OUTPUT_CHARS] + ("\n...[truncated]" if len(text) > MAX_OUTPUT_CHARS else "")
+
+
+def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
+    """Killing only the shell would leave alive the program it started."""
+    if proc.poll() is None:
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=10,
+            check=False,
+        )
 
 
 async def shell_run(
@@ -13,6 +39,12 @@ async def shell_run(
     working_dir: str = "",
     timeout_sec: int = 30,
 ) -> dict[str, Any]:
+    """Runs a command and returns when it ends, or as soon as the program it started opens a window.
+
+    A script that shows a message waits for the user: waiting for it in turn would block the assistant, which is the
+    one asked to press OK. The output goes to files and not to pipes, because a pipe stays open as long as any
+    descendant lives, even after the shell itself is gone.
+    """
     clean_cmd = (command or "").strip()
     if not clean_cmd:
         raise ValueError("command must not be empty.")
@@ -29,49 +61,67 @@ async def shell_run(
             raise ValueError(f"working_dir does not exist: {working_dir}")
         cwd = str(p)
 
+    line: str | list[str]
     if sh == "powershell":
-        argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", clean_cmd]
+        # Windows PowerShell answers in the OEM code page by default, which garbles accents.
+        utf8 = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
+        line = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", utf8 + clean_cmd]
     else:
-        argv = ["cmd.exe", "/C", clean_cmd]
+        # cmd.exe has its own quoting rules: hand it the raw line, or quoted paths break.
+        line = f"chcp 65001>nul & {clean_cmd}"
 
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        cwd=cwd,
-    )
-
-    try:
-        stdout_raw, stderr_raw = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = await asyncio.to_thread(
+            subprocess.Popen,
+            line,
+            shell=sh == "cmd",
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=err,
+            cwd=cwd,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        started = time.monotonic()
+        next_look = started + 0.6
         try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        await proc.wait()
-        return {
-            "status": "error",
-            "error": f"Command timed out after {timeout}s.",
-            "shell": sh,
-            "command": clean_cmd,
-        }
-    except asyncio.CancelledError:
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        await proc.wait()
-        raise
-
-    stdout = stdout_raw.decode("utf-8", errors="replace").strip()
-    stderr = stderr_raw.decode("utf-8", errors="replace").strip()
-    truncated = len(stdout) > MAX_OUTPUT_CHARS or len(stderr) > MAX_OUTPUT_CHARS
+            while proc.poll() is None:
+                now = time.monotonic()
+                if now - started > timeout:
+                    await asyncio.to_thread(_stop_tree, proc)
+                    return {
+                        "status": "error",
+                        "error": f"Command timed out after {timeout}s and was stopped, with everything it had started. "
+                        "Start programs that must stay open with Start-Process.",
+                        "shell": sh,
+                        "command": clean_cmd,
+                        "stdout": _clip(_read(out)),
+                        "stderr": _clip(_read(err)),
+                    }
+                if now >= next_look:
+                    next_look = now + 0.4
+                    opened = await asyncio.to_thread(win32.windows_of_descendants, proc.pid)
+                    if opened:
+                        await asyncio.to_thread(win32.force_foreground, opened[0]["hwnd"])
+                        return {
+                            "status": "running",
+                            "shell": sh,
+                            "windows": [{"title": w["title"], "pid": w["pid"]} for w in opened],
+                            "stdout": _clip(_read(out)),
+                            "note": "The program is open and now in front; it goes on until its window is closed. To answer it, "
+                            "click its button with desktop_click_element. To stop it: Stop-Process -Id <pid>, never by name "
+                            "(LiveGravity itself runs on Python).",
+                        }
+                await asyncio.sleep(0.03)
+        except asyncio.CancelledError:
+            await asyncio.to_thread(_stop_tree, proc)
+            raise
+        stdout, stderr = _read(out), _read(err)
 
     return {
         "status": "ok" if proc.returncode == 0 else "error",
         "returncode": proc.returncode,
         "shell": sh,
-        "stdout": stdout[:MAX_OUTPUT_CHARS] + ("\n...[truncated]" if len(stdout) > MAX_OUTPUT_CHARS else ""),
-        "stderr": stderr[:MAX_OUTPUT_CHARS] + ("\n...[truncated]" if len(stderr) > MAX_OUTPUT_CHARS else ""),
-        "truncated": truncated,
+        "stdout": _clip(stdout),
+        "stderr": _clip(stderr),
+        "truncated": max(len(stdout), len(stderr)) > MAX_OUTPUT_CHARS,
     }

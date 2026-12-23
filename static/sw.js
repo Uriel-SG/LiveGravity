@@ -1,4 +1,4 @@
-const CACHE_NAME = "livegravity-static-v2";
+const CACHE_NAME = "livegravity-static-v5";
 const STATIC_ASSETS = [
   "/",
   "/static/styles.css",

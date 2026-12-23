@@ -9,6 +9,7 @@ from typing import Any
 from backend.config import find_agy_path
 
 MAX_SUMMARY_CHARS = 4000
+MAX_LINE_BYTES = 16 * 1024 * 1024  # asyncio's 64 KB default breaks on long NDJSON events
 
 
 class AntigravityRunner:
@@ -124,6 +125,7 @@ class AntigravityRunner:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=cwd,
+                limit=MAX_LINE_BYTES,
             )
             self.active_proc = proc
 
@@ -166,7 +168,7 @@ class AntigravityRunner:
 
             returncode = await proc.wait()
             stderr_text = await stderr_task
-        except asyncio.CancelledError:
+        except BaseException:  # cancellation or a stream error: never leave the agent running unattended
             await self._terminate_proc(proc)
             stderr_task.cancel()
             raise

@@ -5,3 +5,7 @@ __pycache__/
 *.py[cod]
 *.lnk
 logs/
+# Learned skills and visual anchors contain personal data
+skills/
+anchors/
+demo_erp/dati/

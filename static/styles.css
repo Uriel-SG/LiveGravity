@@ -106,6 +106,17 @@ body {
   min-width: 0;
 }
 
+/* Controls keep their size: only the telemetry gives up space. */
+.topbar-left,
+.topbar-right {
+  flex: 0 0 auto;
+}
+
+.topbar-center {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -134,7 +145,12 @@ body {
 .telemetry-strip {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 12px;
+  height: 16px;
+  line-height: 16px;
+  overflow: hidden; /* items that do not fit wrap out of sight whole, never cut in half */
   font-family: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
   font-size: 11px;
   color: var(--text-secondary);
@@ -295,6 +311,38 @@ body {
   padding: 0 9px;
   font-size: 11px;
   border-radius: 5px;
+}
+
+.btn-icon {
+  width: 28px;
+  padding: 0;
+}
+
+.select-top {
+  height: 26px;
+  padding: 0 4px 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.select-top:hover {
+  border-color: var(--border-strong);
+}
+
+.select-top:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.select-top option {
+  background: var(--bg-panel);
+  color: var(--text-primary);
 }
 
 .seg-group {
@@ -943,12 +991,29 @@ body {
   font-size: 12px;
 }
 
+@media (max-width: 1320px) {
+  .brand-sub {
+    display: none;
+  }
+}
+
 @media (max-width: 1040px) {
+  .topbar {
+    height: auto;
+    flex-basis: auto;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 16px;
+  }
+  .topbar-center {
+    display: none;
+  }
+  .topbar-right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
   .workspace {
     grid-template-columns: 1fr;
     overflow-y: auto;
-  }
-  .telemetry-strip {
-    display: none;
   }
 }

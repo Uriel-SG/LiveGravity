@@ -10,6 +10,9 @@
 
   const I18N = {
     en: {
+      toast_not_monitor: "You are sharing a single window or tab. Share the entire screen for precise clicks.",
+      sys_resumed: "Connection renewed, same conversation.",
+      toast_model_switched: "Gemini quota exhausted for {from}: continuing with {to}.",
       safety_mode_tip: "Action safety mode",
       safety_confirm: "Confirm",
       safety_smart: "Smart",
@@ -126,6 +129,9 @@
       sys_error: "ERROR: {msg}",
     },
     it: {
+      toast_not_monitor: "Stai condividendo una sola finestra o scheda. Condividi lo schermo intero per clic precisi.",
+      sys_resumed: "Connessione rinnovata, stessa conversazione.",
+      toast_model_switched: "Quota Gemini esaurita per {from}: continuo con {to}.",
       safety_mode_tip: "Modalità di sicurezza azioni",
       safety_confirm: "Conferma",
       safety_smart: "Smart",
@@ -289,11 +295,9 @@
     telCdp: document.getElementById("telCdp"),
     telKey: document.getElementById("telKey"),
     modelLabel: document.getElementById("modelLabel"),
-    safetyConfirmBtn: document.getElementById("safetyConfirmBtn"),
-    safetySmartBtn: document.getElementById("safetySmartBtn"),
-    safetyAutoBtn: document.getElementById("safetyAutoBtn"),
+    safetySelect: document.getElementById("safetySelect"),
     langBtns: Array.from(document.querySelectorAll(".lang-btn")),
-    themeBtns: Array.from(document.querySelectorAll(".theme-btn")),
+    themeSelect: document.getElementById("themeSelect"),
     installAppBtn: document.getElementById("installAppBtn"),
     openSkillsBtn: document.getElementById("openSkillsBtn"),
     openSettingsBtn: document.getElementById("openSettingsBtn"),
@@ -445,9 +449,7 @@
     state.themePref = target;
     document.documentElement.setAttribute("data-resolved-theme", resolveTheme(target));
     localStorage.setItem(THEME_STORAGE_KEY, target);
-    el.themeBtns.forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.themeTarget === target);
-    });
+    el.themeSelect.value = target;
   }
 
   systemThemeQuery.addEventListener("change", () => {
@@ -488,9 +490,7 @@
 
   function setSafetyUi(mode) {
     state.safetyMode = mode === "auto" ? "auto" : mode === "confirm" ? "confirm" : "smart";
-    el.safetyConfirmBtn.classList.toggle("active", state.safetyMode === "confirm");
-    el.safetySmartBtn.classList.toggle("active", state.safetyMode === "smart");
-    el.safetyAutoBtn.classList.toggle("active", state.safetyMode === "auto");
+    el.safetySelect.value = state.safetyMode;
   }
 
   async function apiFetch(url, options = {}) {
@@ -563,17 +563,19 @@
   }
 
   function appendTranscript(role, text) {
-    const clean = (text || "").trim();
-    if (!clean) return;
+    const raw = text || "";
+    const clean = raw.trim();
+    if (!raw) return;
     const last = el.transcriptLog.lastElementChild;
     if (last && last.dataset.role === role && role !== "sys" && !last.dataset.sealed) {
       const body = last.querySelector(".transcript-text");
       if (body) {
-        body.textContent += (body.textContent.endsWith(" ") || clean.startsWith(" ") ? "" : " ") + clean;
+        body.textContent += raw; // chunks carry their own spacing: adding one would split words
         el.transcriptLog.scrollTop = el.transcriptLog.scrollHeight;
         return;
       }
     }
+    if (!clean) return;
     const row = document.createElement("div");
     row.className = "transcript-entry";
     row.dataset.role = role;
@@ -582,7 +584,7 @@
     roleEl.textContent = role === "user" ? t("role_user") : role === "model" ? t("role_model") : t("role_sys");
     const textEl = document.createElement("span");
     textEl.className = "transcript-text";
-    textEl.textContent = clean;
+    textEl.textContent = raw.trimStart();
     row.append(roleEl, textEl);
     el.transcriptLog.appendChild(row);
     el.transcriptLog.scrollTop = el.transcriptLog.scrollHeight;
@@ -609,6 +611,7 @@
       };
       state.toolLogMap.set(id, entry);
       state.toolLogs.unshift(entry);
+      while (state.toolLogs.length > 200) state.toolLogMap.delete(state.toolLogs.pop().call_id);
     } else {
       if (evt.status) entry.status = evt.status;
       if (evt.duration_ms !== undefined && evt.duration_ms !== null) entry.duration_ms = evt.duration_ms;
@@ -828,22 +831,27 @@
 
     // Adaptive frame-diff skip: avoid resending static identical frames (heartbeat every 4s)
     const now = Date.now();
-    if (!force && now - state.lastFrameSentAt < 4000) {
-      state.diffCanvas.width = 32;
-      state.diffCanvas.height = 18;
-      const dctx = state.diffCanvas.getContext("2d", { willReadFrequently: true });
-      dctx.drawImage(video, 0, 0, 32, 18);
-      const cur = dctx.getImageData(0, 0, 32, 18).data;
-      if (state.prevFrameSig && state.prevFrameSig.length === cur.length) {
-        let sum = 0;
-        for (let i = 0; i < cur.length; i += 4) {
-          sum += Math.abs(cur[i] - state.prevFrameSig[i]);
-        }
-        const diffPct = (sum / ((cur.length / 4) * 255)) * 100;
-        if (diffPct < 0.7) return;
-      }
-      state.prevFrameSig = new Uint8ClampedArray(cur);
+    const sigW = 96;
+    const sigH = 54;
+    if (state.diffCanvas.width !== sigW) {
+      state.diffCanvas.width = sigW;
+      state.diffCanvas.height = sigH;
     }
+    const dctx = state.diffCanvas.getContext("2d", { willReadFrequently: true });
+    dctx.drawImage(video, 0, 0, sigW, sigH);
+    const cur = dctx.getImageData(0, 0, sigW, sigH).data;
+    if (!force && now - state.lastFrameSentAt < 4000 && state.prevFrameSig) {
+      // Count changed cells instead of averaging: a small dialog or a typed word must not be averaged away.
+      let changed = 0;
+      for (let i = 0; i < cur.length; i += 4) {
+        const delta = Math.abs(cur[i] - state.prevFrameSig[i])
+          + Math.abs(cur[i + 1] - state.prevFrameSig[i + 1])
+          + Math.abs(cur[i + 2] - state.prevFrameSig[i + 2]);
+        if (delta > 24) changed += 1;
+      }
+      if (changed < 2) return;
+    }
+    state.prevFrameSig = cur;
     state.lastFrameSentAt = now;
 
     const maxW = 1280;
@@ -854,7 +862,7 @@
     state.canvas.height = h;
     const ctx = state.canvas.getContext("2d");
     ctx.drawImage(video, 0, 0, w, h);
-    if (state.gridEnabled) {
+    if (state.gridEnabled && state.screenSurface === "monitor") {
       drawCoordinateGrid(ctx, w, h);
     }
 
@@ -897,10 +905,14 @@
     }
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 2, max: 5 } },
+        video: { displaySurface: "monitor", frameRate: { ideal: 4, max: 5 } },
         audio: false,
+        monitorTypeSurfaces: "include",
+        selfBrowserSurface: "exclude",
       });
       state.screenStream = stream;
+      state.screenSurface = stream.getVideoTracks()[0]?.getSettings().displaySurface || "monitor";
+      sendScreenSource();
       el.screenVideo.srcObject = stream;
       el.screenVideo.classList.add("active");
       el.viewportEmpty.style.display = "none";
@@ -915,10 +927,17 @@
       restartFrameLoop();
       updateSendFrameButton();
       captureAndSendFrame();
-      showToast(t("toast_screen_started"), "ok");
+      if (state.screenSurface === "monitor") showToast(t("toast_screen_started"), "ok");
+      else showToast(t("toast_not_monitor"), "warn", 9000);
     } catch (err) {
       showToast(t("toast_screen_err", { msg: err.message }), "warn");
     }
+  }
+
+  // Video coordinates match the mouse only when the whole monitor is shared: the backend must know.
+  function sendScreenSource() {
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    state.ws.send(JSON.stringify({ type: "screen_source", surface: state.screenSurface || "monitor" }));
   }
 
   function stopScreenShare() {
@@ -1052,7 +1071,28 @@
           setConnStatus("live");
           appendTranscript("sys", t("sys_live_ready", { model: msg.model, voice: msg.voice }));
           showToast(t("toast_live_ok"), "ok");
-          if (state.screenStream) captureAndSendFrame();
+          if (state.screenStream) {
+            sendScreenSource();
+            captureAndSendFrame(true);
+          }
+          break;
+        case "resumed":
+          appendTranscript("sys", t("sys_resumed"));
+          if (state.screenStream) captureAndSendFrame(true);
+          break;
+        case "model_switched": {
+          const text = t("toast_model_switched", { from: msg.from, to: msg.to });
+          appendTranscript("sys", text);
+          showToast(text, "warn", 9000);
+          el.modelLabel.textContent = msg.to;
+          break;
+        }
+        case "emergency_stopped":
+          showToast(t("toast_emergency", { n: 1 }), "error");
+          disconnectLive();
+          break;
+        case "warning":
+          appendTranscript("sys", msg.message || "");
           break;
         case "transcript":
           appendTranscript(msg.role === "user" ? "user" : "model", msg.text);
@@ -1240,6 +1280,7 @@
       const data = await apiFetch("/api/skills");
       state.skills = data.skills || [];
       updateRecUi(data.recorder || { recording: false, event_count: 0 });
+      if (state.recording && !state.recPollTimer) startRecPolling();
       renderSkillsList();
     } catch (err) {
       showToast(err.message, "error");
@@ -1307,8 +1348,9 @@
         const goal = el.recGoalInput.value.trim();
         const res = await apiFetch("/api/skills/record/stop", {
           method: "POST",
-          body: JSON.stringify({ name: goal || "Learned Skill", goal, save: true }),
+          body: JSON.stringify({ name: goal.length <= 48 ? goal : "", goal, save: true }),
         });
+        if (res.warning) showToast(res.warning, "warn", 9000);
         updateRecUi({ recording: false, event_count: 0 });
         await loadSkills();
         if (res.skill && res.skill.slug) {
@@ -1318,6 +1360,7 @@
       }
     } catch (err) {
       showToast(err.message, "error");
+      await loadSkills(); // re-sync the button: the recorder may already have stopped
     } finally {
       el.recToggleBtn.disabled = false;
     }
@@ -1355,17 +1398,13 @@
   }
 
   // Event bindings
-  el.themeBtns.forEach((btn) => {
-    btn.addEventListener("click", () => applyTheme(btn.dataset.themeTarget));
-  });
+  el.themeSelect.addEventListener("change", () => applyTheme(el.themeSelect.value));
 
   el.langBtns.forEach((btn) => {
     btn.addEventListener("click", () => switchLanguage(btn.dataset.langTarget));
   });
 
-  el.safetyConfirmBtn.addEventListener("click", () => changeSafetyMode("confirm"));
-  el.safetySmartBtn.addEventListener("click", () => changeSafetyMode("smart"));
-  el.safetyAutoBtn.addEventListener("click", () => changeSafetyMode("auto"));
+  el.safetySelect.addEventListener("change", () => changeSafetyMode(el.safetySelect.value));
   el.connectBtn.addEventListener("click", connectLive);
   el.shareScreenBtn.addEventListener("click", toggleScreenShare);
   el.sendFrameBtn.addEventListener("click", () => captureAndSendFrame(true));
@@ -1452,6 +1491,7 @@
           description: el.skillDescInput.value.trim(),
           content: el.skillBodyInput.value,
           mode: el.skillModeSelect.value,
+          previous_slug: state.selectedSkillSlug || "",
         }),
       });
       await loadSkills();
@@ -1581,7 +1621,9 @@
     const activeTag = (document.activeElement && document.activeElement.tagName) || "";
     const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
 
-    if (!isTyping && state.approvalQueue.length > 0) {
+    // A focused button handles Enter by itself: never turn "Reject + Enter" into an approval.
+    const onButton = activeTag === "BUTTON" && ev.key === "Enter" && el.approvalBanner.contains(document.activeElement);
+    if (!isTyping && !onButton && state.approvalQueue.length > 0) {
       if (ev.key === "Enter") {
         ev.preventDefault();
         sendApprovalDecision(true);
@@ -1597,4 +1639,12 @@
   applyLanguage(state.lang, false);
   updateSessionControls();
   refreshStatus();
+  window.setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const status = await apiFetch("/api/status");
+      el.telExt.textContent = status.extension && status.extension.connected ? "ON" : "OFF";
+      el.telCdp.textContent = status.cdp && status.cdp.available ? `:${status.cdp_port || 9222}` : "OFF";
+    } catch (_) { /* server restarting */ }
+  }, 10000);
 })();

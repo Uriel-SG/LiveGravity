@@ -12,3 +12,11 @@ opencv-python-headless>=4.10.0
 numpy>=2.0.0
 pytest>=8.3.0
 httpx>=0.28.0
+winrt-runtime>=4.0; sys_platform == "win32"
+winrt-Windows.Foundation>=4.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=4.0; sys_platform == "win32"
+winrt-Windows.Globalization>=4.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=4.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=4.0; sys_platform == "win32"
+winrt-Windows.Security.Cryptography>=4.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=4.0; sys_platform == "win32"

@@ -14,6 +14,22 @@ from backend.tools import anchors, desktop, grounding, shell, skills, som
 from backend.tools.antigravity import AntigravityRunner
 
 
+@pytest.fixture(autouse=True)
+def _unlocked_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The suite must give the same result on a locked PC and must not move the focus."""
+    monkeypatch.setattr("backend.tools.win32.is_session_locked", lambda: False)
+    monkeypatch.setattr("backend.tools.desktop.ensure_target_foreground", lambda: 0)
+    monkeypatch.setattr("backend.tools.win32.target_hwnd", lambda: 0)  # whatever window the developer has in front
+
+
+async def _asked(bridge: LiveBridgeSession, call_id: str) -> None:
+    for _ in range(300):
+        if call_id in bridge.pending_approvals:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"{call_id}: approval never requested")
+
+
 def test_mask_api_key() -> None:
     assert mask_api_key("") == ""
     assert mask_api_key("short") == "****"
@@ -181,7 +197,7 @@ def test_approval_includes_preview_and_uses_preresolved_px(monkeypatch: pytest.M
 
         call = SimpleNamespace(id="c-uia", name="desktop_click_element", args={"name": "Invia"})
         task = asyncio.create_task(bridge.execute_tool_call(FakeSession(), call))
-        await asyncio.sleep(0.05)
+        await _asked(bridge, "c-uia")
 
         req = next(m for m in sent_ws if m.get("type") == "approval_request")
         assert req["preview_image"] == "data:image/jpeg;base64,FAKE_700_450"
@@ -220,16 +236,17 @@ def test_approval_gate_reject_and_approve(monkeypatch: pytest.MonkeyPatch) -> No
 
         call_reject = SimpleNamespace(id="c-1", name="desktop_click", args={"x": 100, "y": 200})
         task = asyncio.create_task(bridge.execute_tool_call(FakeSession(), call_reject))
-        await asyncio.sleep(0.05)
+        await _asked(bridge, "c-1")
         assert bridge.resolve_approval("c-1", False) is True
         res = await task
         assert res["status"] == "rejected_by_user"
         assert sent_tool[-1]["status"] == "rejected_by_user"
 
         # Emergency stop cancels pending approval
+        bridge.tracker.user_said("Riprova")
         call_stop = SimpleNamespace(id="c-2", name="desktop_click", args={"x": 50, "y": 50})
         task2 = asyncio.create_task(bridge.execute_tool_call(FakeSession(), call_stop))
-        await asyncio.sleep(0.05)
+        await _asked(bridge, "c-2")
         await bridge.emergency_stop()
         res2 = await task2
         assert res2["status"] == "rejected_by_user"
@@ -404,7 +421,7 @@ def test_smart_safety_visual_anchor_and_som(tmp_path: Path, monkeypatch: pytest.
         websocket=DummyWS(),  # type: ignore[arg-type]
         settings=AppSettings(gemini_api_key="dummy-key-123456", safety_mode="smart"),
     )
-    assert bridge.requires_approval("desktop_scroll", {"clicks": -400}) is False
+    assert bridge.requires_approval("desktop_scroll", {"direction": "down"}) is False
     assert bridge.requires_approval("dom_fill", {"target": "Quantity", "value": "15"}) is False
     assert bridge.requires_approval("dom_click", {"target": "Salva Movimento"}) is True
     assert bridge.requires_approval("desktop_click_element", {"name": "Elimina riga"}) is True

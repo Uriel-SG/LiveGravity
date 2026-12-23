@@ -123,7 +123,7 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
     for field_name, env_name in key_map.items():
         if field_name not in updates or updates[field_name] is None:
             continue
-        value = str(updates[field_name]).strip()
+        value = " ".join(str(updates[field_name]).split())  # a newline would inject another .env line
         if field_name == "gemini_api_key" and not value:
             # Never overwrite an existing key with an empty string unless explicitly cleared elsewhere.
             continue

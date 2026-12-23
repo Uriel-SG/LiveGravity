@@ -22,3 +22,4 @@ Updated: 2026-12-22 15:40 | Stack: Python 3.13, FastAPI, WebSocket, google-genai
 | T-04 | Icona & GitHub Publish | DONE | `tasks/task-003-restyle.md` | Icona LiveGravity (`.png`/`.ico`/favicon), `create_shortcut.ps1`, push su `Uriel-SG/LiveGravity` |
 | T-05 | v2 PWA, Skills, Self-Verify, Shell | DONE | `tasks/task-004-v2-upgrade.md` | PWA installabile, SkillRecorder/`SKILL.md`, self-verification + titlebar guard + window ops, `shell_run` |
 | T-06 | v3 ERP Precision & Speed Engine | DONE | `tasks/task-005-v3-erp-speed.md` | DOM CDP (`~15ms`), UIA Set-of-Marks (`~25ms`), OpenCV Anchors (`~20ms`), `Smart` safety, batch macro, frame-diff skip |
+| T-07 | v4 Review precisione & apprendimento | DONE (da validare) | `tasks/task-007-v4-precision-review.md` | UIA in cache, motore DOM unico, gemelli mai indovinati, righe di tabella, registratore con hook, prompt senza formule, controllo Origin |

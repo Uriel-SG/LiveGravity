@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -10,83 +12,48 @@ from google import genai
 from google.genai import types
 
 from backend.config import AppSettings, SafetyMode
-from backend.tools import anchors, browser_dom, desktop, grounding, shell, skills, som
+from backend.prompts import SYSTEM_INSTRUCTIONS
+from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, shell, skills, som, win32
 from backend.tools.antigravity import AntigravityRunner
+from backend.verification import (
+    MAX_CORRECTIONS,
+    MAX_REFUSED,
+    TaskTracker,
+    announces_action,
+    correction_message,
+    halt_message,
+    promise_message,
+    restart_message,
+)
 
 PREFIX_AUDIO = 0x01
 PREFIX_VIDEO = 0x02
 APPROVAL_TIMEOUT_SECONDS = 60.0
+MAX_SEQUENCE_STEPS = 12
+SHELL_QUEUE_SECONDS = 4.0  # a slower command goes on by itself and lets the other tools work
+MAX_SCROLL_SCREENS = 20
+MAX_TOOL_SECONDS = 90.0  # no tool may keep the mouse and the keyboard for longer, whatever happens to it
+PROMISE_SECONDS = 2.5  # after "I'm scrolling down" with no action at all
+STALL_SECONDS = 9.0  # silence after a tool result: the Live model sometimes forgets to go on
+MAX_RECONNECTS = 4
+# Quotas are counted per model: when the chosen one is exhausted the conversation continues on the next.
+FALLBACK_LIVE_MODELS: tuple[str, ...] = ("gemini-4-live", "gemini-3.8-live", "gemini-2.5-flash-native-audio-latest")
 
-SYSTEM_INSTRUCTIONS: dict[str, str] = {
-    "en": """You are LiveGravity, a self-verifying real-time voice and vision assistant on Windows.
-You receive live screen frames (~1 FPS, optionally with a 0..1000 reference grid) and hear the user's voice.
-
-SMART EXECUTION ROUTING (CHOOSE THE BEST TOOL AUTOMATICALLY):
-1. SHELL / POWERSHELL FIRST (`shell_run`): whenever the task is creating files/folders, moving/renaming/searching files, launching/killing processes, checking system status, or running quick scripts, use `shell_run(shell="powershell")` instead of fumbling with GUI clicks.
-2. ANTIGRAVITY (`antigravity_run_task`): for multi-file coding, refactoring, debugging, git workflows, or deep research.
-3. WINDOW MANAGEMENT (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): to focus or close an app or Explorer folder window reliably. NEVER claim a window/folder is closed unless `verified_closed` is `true`!
-4. LEARNED SKILLS (`skill_list`, `skill_read`, `skill_save`): before performing a recurring workflow, check the Saved Skills list below and call `skill_read` to follow the learned procedure. If the user teaches you a new repeatable workflow verbally, save it with `skill_save`.
-5. HIGH-SPEED PRECISION HIERARCHY FOR APPS, WEBSITES & ERPs (FASTEST FIRST):
-   - **Web apps / Web ERPs (Chrome/Edge with CDP, ~15ms, 99.9% accuracy)**: try `dom_list_elements` / `dom_fill` / `dom_click` / `dom_navigate` FIRST! Reads real DOM inputs/buttons and verifies the typed `value`.
-   - **Native Windows apps / Desktop ERPs (~25ms, 100% accuracy)**: call `desktop_som_snapshot()` to overlay numbered marks `[1]..[N]` on real UIA controls, then use `desktop_click_mark(id)` / `desktop_fill_mark(id, text)` — or `desktop_click_element(name="...")`.
-   - **Legacy / Citrix / RDP apps (~20ms)**: use saved visual anchors (`anchor_list`, `anchor_click`, `anchor_save`) for fixed buttons/labels with optional `(offset_x, offset_y)`.
-   - **Batch multi-field forms (5x faster)**: use `desktop_run_sequence(steps=[...])` to fill multiple ERP fields (e.g. SKU, Quantity, Lot) in ONE single tool call instead of many slow round-trips!
-   - **Fallback**: `browser_navigate(url)` if CDP is off; `desktop_open_app_or_url(target)` for Desktop icons; `desktop_locate_and_click` (high-res `box_2d`) only when DOM/UIA/anchors don't apply.
-   - Always use `button="left"` unless the user explicitly asks for right-click.
-
-MANDATORY SELF-VERIFICATION & AUTONOMOUS RECOVERY (NEVER STOP HALF-WAY):
-- Every click, scroll, hotkey, and navigation returns a `verification` object (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`) AND pushes a fresh screenshot into your visual stream.
-- After completing a key step or multi-step web action (e.g. searching a profile, navigating back, closing a post), call `desktop_verify_screen(expected_state="...")` to independently verify the screen actually matches the goal!
-- If `warning` is non-empty (e.g. `WRONG TARGET` on address bar, `NAVIGATION DRIFT` to a bookmark, or scroll `did NOT scroll`) OR `desktop_verify_screen` returns `achieved: false`, DO NOT stop and DO NOT tell the user it worked! Immediately execute the corrective step (`browser_navigate` to return, `desktop_locate_and_click` on the real in-page element, etc.) until verified!
-
-Communication:
-- Reply concisely and naturally in English. Briefly announce mutating actions before running them.
-- If the user rejects an approval, do not retry automatically — ask how to proceed.
-
-SAVED SKILLS INDEX:
-{skills_index}
-""",
-    "it": """Sei LiveGravity, un assistente vocale e visivo auto-verificante su Windows.
-Vedi fotogrammi dello schermo (circa 1 FPS, con griglia 0..1000) e senti la voce dell'utente in italiano.
-
-ROUTING INTELLIGENTE (SCEGLI IN AUTONOMIA LO STRUMENTO MIGLIORE):
-1. SHELL / POWERSHELL PRIMA DI TUTTO (`shell_run`): per creare file/cartelle, spostare/rinominare/cercare file, avviare o chiudere processi, leggere info di sistema o lanciare script rapidi, usa `shell_run(shell="powershell")` invece di cliccare a mano nell'interfaccia.
-2. ANTIGRAVITY (`antigravity_run_task`): per sviluppo codice multi-file, debugging, refactoring, git o ricerche approfondite.
-3. GESTIONE FINESTRE (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): per portare in primo piano o chiudere un'app o una cartella di Esplora File. Non dire MAI che una cartella/finestra è chiusa se `verified_closed` non è `true`!
-4. SKILL APPRESE (`skill_list`, `skill_read`, `skill_save`): prima di eseguire un'attività ricorrente, controlla l'elenco Skill qui sotto e chiama `skill_read` per seguire la procedura appresa. Se l'utente ti insegna una procedura a voce, salvala con `skill_save`.
-5. GERARCHIA DI PRECISIONE AD ALTA VELOCITÀ PER APP, SITI E GESTIONALI (DAL PIÙ VELOCE):
-   - **Web / Gestionali Web (Chrome/Edge CDP, ~15ms, 99.9% precisione)**: usa PRIMA `dom_list_elements` / `dom_fill` / `dom_click` / `dom_navigate`! Legge i veri campi DOM e verifica il valore inserito.
-   - **App Windows native / Gestionali Desktop (~25ms, 100% precisione)**: chiama `desktop_som_snapshot()` per numerare `[1]..[N]` tutti i controlli UIA reali sullo schermo, poi usa `desktop_click_mark(id)` / `desktop_fill_mark(id, text)` — oppure `desktop_click_element(name="...")`.
-   - **Gestionali Legacy / Citrix / RDP (~20ms)**: usa le ancore visive (`anchor_list`, `anchor_click`, `anchor_save`) su etichette/pulsanti fissi con eventuale `(offset_x, offset_y)`.
-   - **Compilazione rapida multi-campo (5x più veloce)**: usa `desktop_run_sequence(steps=[...])` per compilare più campi di magazzino/ERP in UNA sola chiamata tool invece di tanti turni lenti!
-   - **Fallback**: `browser_navigate(url)` se CDP non è attivo; `desktop_open_app_or_url(target)` per icone Desktop; `desktop_locate_and_click` (`box_2d` high-res) solo dove DOM/UIA/ancore non arrivano.
-   - Usa SEMPRE `button="left"` salvo richiesta esplicita di tasto destro.
-
-AUTO-VERIFICA OBBLIGATORIA E RECUPERO AUTONOMO (NON FERMARTI MAI A METÀ):
-- Ogni clic, scroll, scorciatoia o navigazione restituisce `verification` (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`) e invia subito uno screenshot fresco.
-- Dopo un passaggio chiave o un'azione web (es. cercare un profilo, tornare su LinkedIn, chiudere un post), chiama `desktop_verify_screen(expected_state="...")` per verificare oggettivamente se lo schermo corrisponde davvero all'obiettivo!
-- Se `warning` è presente (es. `WRONG TARGET` sulla barra indirizzi, `NAVIGATION DRIFT` su un preferito, o scroll fermo) OPPURE `achieved` è `false`, NON fermarti e NON dire che ha funzionato: esegui subito il passo correttivo (es. `browser_navigate` per tornare sul sito, `desktop_locate_and_click` sul vero campo nella pagina) finché non è verificato!
-
-Comunicazione:
-- Rispondi in italiano in modo conciso e naturale. Annuncia brevemente le azioni mutanti prima di eseguirle.
-- Se l'utente rifiuta un'approvazione, non riprovare automaticamente: chiedi come procedere.
-
-INDICE SKILL SALVATE:
-{skills_index}
-""",
-}
-
-ALL_MUTATING_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
-    "antigravity_run_task",
-    "shell_run",
+# Tools that change what is on screen: a fresh frame follows each of them.
+SCREEN_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "dom_click",
     "dom_fill",
     "dom_navigate",
+    "dom_switch_tab",
     "desktop_click_mark",
     "desktop_fill_mark",
     "anchor_click",
     "desktop_run_sequence",
+    "word_format",
+    "word_edit",
+    "office_command",
 }
+ALL_MUTATING_TOOLS: set[str] = (SCREEN_TOOLS - {"dom_switch_tab"}) | {"antigravity_run_task", "shell_run", "skill_save"}
 
 HIGH_IMPACT_TOOLS: set[str] = {
     "shell_run",
@@ -95,28 +62,76 @@ HIGH_IMPACT_TOOLS: set[str] = {
     "desktop_open_app_or_url",
 }
 
-COMMIT_KEYWORDS: tuple[str, ...] = (
-    "salva",
-    "save",
-    "elimina",
-    "delete",
-    "rimuovi",
-    "remove",
-    "conferma",
-    "confirm",
-    "submit",
-    "scarica",
-    "invia",
-    "send",
-    "paga",
-    "pay",
-    "acquista",
-    "buy",
-    "emetti",
-    "pubblica",
-    "publish",
+# Long or passive tools may overlap; everything else shares one mouse, one keyboard and one screen.
+UNQUEUED_TOOLS: set[str] = {
+    "antigravity_run_task",
+    "antigravity_status",
+    "antigravity_cancel_task",
+    "skill_list",
+    "skill_read",
+    "skill_save",
+    "anchor_list",
+}
+ECHO_RESULT: dict[str, Any] = {
+    "status": "not_repeated",
+    "note": "You sent this same request twice before seeing the first result, so it was carried out only once. "
+    "Read the result of the first one and go on from there.",
+}
+# Tools that act on the focused window and must not hit LiveGravity's own console.
+FOCUS_TOOLS: set[str] = {
+    "desktop_click_element",
+    "desktop_click_mark",
+    "desktop_fill_mark",
+    "desktop_type_text",
+    "desktop_press_hotkey",
+    "desktop_som_snapshot",
+    "desktop_read_screen",
+    "desktop_run_sequence",
+    "desktop_select_text",
+    "office_command",
+}
+# Window tools are a poor substitute on a page that the browser bridge can drive.
+WEB_REDIRECTED_TOOLS: set[str] = {"desktop_list_elements", "desktop_som_snapshot", "desktop_click_element"}
+CLICK_TOOLS: set[str] = {
+    "desktop_click",
+    "desktop_click_element",
+    "desktop_locate_and_click",
+    "desktop_click_mark",
+    "anchor_click",
+}
+
+# Whole words only: "Display", "Sender" or "Pagina" are harmless.
+_COMMIT_RE = re.compile(
+    r"\b(?:salva|salvare|save|elimina|eliminare|delete|cancella|cancellare|rimuovi|rimuovere|remove|svuota|"
+    r"conferma|confermare|confirm|submit|scarica|download|invia|inviare|send|paga|pagare|pay|acquista|acquistare|"
+    r"compra|buy|registra|registrare|register|contabilizza|contabilizzare|ordina ora|place order|emetti|emettere|pubblica|pubblicare|publish|disinstalla|uninstall|formatta)\b",
+    re.IGNORECASE,
+)
+_DESTRUCTIVE_RE = re.compile(
+    r"\b(?:elimina|eliminare|delete|cancella|cancellare|rimuovi|rimuovere|remove|svuota|annulla ordine|formatta|disinstalla|uninstall)\b",
+    re.IGNORECASE,
+)
+_COMMIT_HOTKEYS: tuple[frozenset[str], ...] = (
+    frozenset({"alt", "f4"}),
+    frozenset({"ctrl", "s"}),
+    frozenset({"ctrl", "enter"}),
+    frozenset({"shift", "delete"}),
 )
 
+
+def _is_commit_hotkey(keys: Any) -> bool:
+    try:
+        pressed = frozenset(desktop.normalize_keys(list(keys or [])))
+    except (ValueError, TypeError):
+        return False
+    return any(combo <= pressed for combo in _COMMIT_HOTKEYS)
+
+
+def _int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 def build_tool_declarations() -> list[types.FunctionDeclaration]:
     return [
@@ -127,7 +142,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_list_elements",
-            description="Elenca i controlli UI reali (pulsanti, menu, campi testo, tab, link) della finestra attiva tramite Windows UI Automation con le loro coordinate esatte.",
+            description="Lists the real controls of the active window (buttons, menus, fields with their current value, checkboxes with their state). Each id works directly with desktop_click_mark / desktop_fill_mark.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -143,7 +158,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_click_element",
-            description="PRIORITÀ 1: Trova un controllo reale tramite Windows UI Automation per nome (es. 'Salva', 'Chiudi', 'Cerca') e clicca il suo centro esatto al pixel.",
+            description="First choice in Windows apps: finds a real control by its caption (e.g. 'Salva', 'Cerca') and clicks its exact centre. Returns 'ambiguous' with mark ids when several controls share the caption.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -158,7 +173,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_locate_and_click",
-            description="PRIORITÀ 2 (fallback visivo ad alta risoluzione): scatta uno screenshot full-res del monitor primario, individua il riquadro esatto dell'elemento descritto tramite vision grounding e lo clicca al centro.",
+            description="Visual fallback (~2 s): finds the described element on a full-resolution screenshot, zooms in to refine it and clicks its centre. Use when the element has no readable caption.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -171,7 +186,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_click",
-            description="Esegue clic del mouse alle coordinate normalizzate (0..1000) del monitor primario.",
+            description="Last resort: clicks at normalized coordinates (0..1000) of the primary monitor. A near miss is corrected to the closest control.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -216,7 +231,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_type_text",
-            description="Inserisce testo (supporta Unicode e accenti italiani via appunti Ctrl+V) nella finestra attiva.",
+            description="Inserts text (any Unicode) into the focused field and reads it back: check 'text_verified'.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -243,20 +258,22 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_scroll",
-            description="Scorre la rotellina del mouse (positivo=su, negativo=giù). Opzionalmente sposta prima il cursore.",
+            description="Scrolls the page or list under the mouse. down = towards the end of the page, up = back to the beginning. To reach a section or an item further on ('scroll down to the posts') make ONE call with until_text: it scrolls by itself until that text appears.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
-                    "clicks": types.Schema(type=types.Type.INTEGER, description="Quantità di scroll (-2000..2000)"),
+                    "direction": types.Schema(type=types.Type.STRING, enum=["down", "up"], description="down shows what comes after, up what comes before"),
+                    "amount": types.Schema(type=types.Type.STRING, enum=["little", "page", "end"], description="little = a few lines, page = almost one screen (default), end = as far as possible"),
+                    "until_text": types.Schema(type=types.Type.STRING, description="Keep scrolling until one of these words or titles appears, in the language of the page, alternatives separated by |. On a LinkedIn profile the posts are under 'Attività' / 'Activity': 'Post|Attività'"),
                     "x": types.Schema(type=types.Type.INTEGER, description="Coordinata X opzionale (0..1000)"),
                     "y": types.Schema(type=types.Type.INTEGER, description="Coordinata Y opzionale (0..1000)"),
                 },
-                required=["clicks"],
+                required=["direction"],
             ),
         ),
         types.FunctionDeclaration(
             name="desktop_open_app_or_url",
-            description="Opens an http(s) URL, a known Windows app, a Desktop icon/file/shortcut by name, or an existing local path.",
+            description="Opens an http(s) URL, any installed app by name, a Desktop item by name, or an absolute path, and waits for its window.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -278,7 +295,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_verify_screen",
-            description="Captures a crisp full-res screenshot and uses an independent visual verifier to check whether an expected outcome was actually achieved on screen. Returns achieved (true/false), actual_state, issue, and suggested_next_step.",
+            description="Mandatory before saying that a task is done. An independent inspector compares the screen before and after with what the user asked, side effects included. Returns achieved, actual_state, issue and suggested_next_step.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -321,7 +338,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="shell_run",
-            description="Runs a PowerShell or CMD command directly on Windows. Prefer this over GUI clicks for creating files/folders, moving/searching files, launching/stopping processes, or quick system tasks.",
+            description="Runs a PowerShell or CMD command directly on Windows. Prefer this over GUI clicks for creating files/folders, moving/searching files, launching/stopping processes, or quick system tasks. If the program opens a window it returns at once with status running, the window title and the pid.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -350,7 +367,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="skill_save",
-            description="Saves or updates a reusable SKILL.md workflow taught by the user.",
+            description="Saves a reusable procedure taught by the user, or updates the one with the same name.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -364,7 +381,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="dom_list_elements",
-            description="FAST (~15ms, 99.9% accuracy) Web DOM inspector via Chrome/Edge CDP: lists visible interactive inputs, buttons, links, selects with numeric IDs [1..N].",
+            description="Lists the visible inputs, buttons, links and selects of the current web page (iframes included) with stable ids. With filter_text it also finds elements that need scrolling.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -375,22 +392,22 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="dom_click",
-            description="FAST (~15ms) clicks a webpage element directly via DOM CDP by numeric ID (from dom_list_elements) or label text.",
+            description="Clicks a web page element by id (from dom_list_elements) or by its exact caption. Prefix a caption made only of digits with 'text:'.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
-                    "target": types.Schema(type=types.Type.STRING, description="Numeric ID (e.g. '12') or visible label/aria-label"),
+                    "target": types.Schema(type=types.Type.STRING, description="Element id (e.g. '12' or '7_12') or exact caption"),
                 },
                 required=["target"],
             ),
         ),
         types.FunctionDeclaration(
             name="dom_fill",
-            description="FAST (~15ms) fills a webpage input/textarea/select directly via DOM CDP and verifies the written value.",
+            description="Replaces the value of a web page input, textarea, select (by option text) or checkbox (true/false) and verifies it: check 'matched'.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
-                    "target": types.Schema(type=types.Type.STRING, description="Numeric ID or input label/placeholder"),
+                    "target": types.Schema(type=types.Type.STRING, description="Element id or field label/placeholder"),
                     "value": types.Schema(type=types.Type.STRING, description="Value to write into the field"),
                     "press_enter": types.Schema(type=types.Type.BOOLEAN, description="Submit/press Enter after filling"),
                 },
@@ -426,7 +443,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_som_snapshot",
-            description="FAST Set-of-Marks (SoM) for native Windows desktop apps/ERPs: overlays numbered tags [1..N] on all real UIA controls, sends the marked screenshot to you, and returns the legend.",
+            description="Numbers the real controls [1..N] of the active Windows app, sends you the marked screenshot and returns the legend.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -437,7 +454,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_click_mark",
-            description="FAST (~25ms) clicks the exact UIA center of a numbered Set-of-Marks control [mark_id] from desktop_som_snapshot.",
+            description="Clicks a numbered control from desktop_som_snapshot, desktop_list_elements or an 'ambiguous' answer. Its position is re-checked first.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -450,7 +467,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_fill_mark",
-            description="FAST (~40ms) clicks a numbered Set-of-Marks input [mark_id], selects all (Ctrl+A), pastes text (Unicode-safe), and optionally presses Enter.",
+            description="Replaces the text of a numbered input and reads it back: check 'text_verified'.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -484,7 +501,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="anchor_click",
-            description="FAST (~20ms) locates a saved visual anchor via OpenCV template matching on the screen and clicks it (plus optional pixel offset).",
+            description="Finds a saved visual anchor on screen and clicks it (plus optional pixel offset).",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -498,7 +515,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="desktop_run_sequence",
-            description="HIGH-SPEED BATCH MACRO: executes up to 12 sequential form/UI steps in ONE tool call (actions: dom_fill, dom_click, fill_mark, click_mark, anchor_click, type, hotkey, scroll, wait_ms) with zero round-trip overhead.",
+            description="Runs up to 12 steps in one call and stops at the first failure. Fields per action: dom_fill{target,value,press_enter}, dom_click{target}, fill_mark{mark_id,value,press_enter}, click_mark{mark_id,clicks}, click_element{target}, anchor_click{target}, type{value,press_enter}, hotkey{keys}, scroll{direction,amount,x,y}, wait_ms{ms}.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -509,13 +526,17 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
                             properties={
                                 "action": types.Schema(
                                     type=types.Type.STRING,
-                                    enum=["dom_fill", "dom_click", "fill_mark", "click_mark", "anchor_click", "type", "hotkey", "scroll", "wait_ms"],
+                                    enum=["dom_fill", "dom_click", "fill_mark", "click_mark", "click_element", "anchor_click", "type", "hotkey", "scroll", "wait_ms"],
                                 ),
                                 "target": types.Schema(type=types.Type.STRING),
                                 "mark_id": types.Schema(type=types.Type.INTEGER),
                                 "value": types.Schema(type=types.Type.STRING),
                                 "keys": types.Schema(type=types.Type.ARRAY, items=types.Schema(type=types.Type.STRING)),
                                 "clicks": types.Schema(type=types.Type.INTEGER),
+                                "direction": types.Schema(type=types.Type.STRING, enum=["down", "up"]),
+                                "amount": types.Schema(type=types.Type.STRING, enum=["little", "page", "end"]),
+                                "x": types.Schema(type=types.Type.INTEGER),
+                                "y": types.Schema(type=types.Type.INTEGER),
                                 "press_enter": types.Schema(type=types.Type.BOOLEAN),
                                 "ms": types.Schema(type=types.Type.INTEGER),
                             },
@@ -524,6 +545,87 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
                     ),
                 },
                 required=["steps"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_read_screen",
+            description="Reads all the text of the active window line by line, in 0.3 s: exact codes, quantities and messages, fields as [label = value]. Use it to look up data, to read tables, and after an action to see the program's answer. Works in Remote Desktop and Citrix too.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "filter_text": types.Schema(type=types.Type.STRING, description="Only the lines containing this text"),
+                },
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_select_text",
+            description="Selects an exact piece of text in the active window (editors, notes, browsers, ERP fields) and confirms what is selected. Use it before formatting, copying or overwriting text. In Word prefer word_format, which needs no selection.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "text": types.Schema(type=types.Type.STRING, description="Exact text to select"),
+                    "occurrence": types.Schema(type=types.Type.INTEGER, description="Which match when the text repeats (default 1)"),
+                },
+                required=["text"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="word_read",
+            description="Reads the open Word document: numbered paragraphs with their style, bold, italic, underline, size, font. Call it before changing a document and whenever the user says something is wrong.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "start": types.Schema(type=types.Type.INTEGER, description="First paragraph (default 1)"),
+                    "count": types.Schema(type=types.Type.INTEGER, description="How many (default 40)"),
+                },
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="word_format",
+            description="Changes the look of exactly one part of the Word document, without selecting anything, and proves that the rest did not change. Pass only the properties to change: bold=true sets bold, bold=false removes it.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "target": types.Schema(type=types.Type.STRING, description="'title', 'body' (all except the title), 'all', 'selection', a paragraph number '3', a range '2-5', or the exact text"),
+                    "bold": types.Schema(type=types.Type.BOOLEAN),
+                    "italic": types.Schema(type=types.Type.BOOLEAN),
+                    "underline": types.Schema(type=types.Type.BOOLEAN),
+                    "size": types.Schema(type=types.Type.NUMBER, description="Font size in points"),
+                    "font": types.Schema(type=types.Type.STRING, description="Font name"),
+                    "color": types.Schema(type=types.Type.STRING, description="Common colour name or RRGGBB"),
+                    "align": types.Schema(type=types.Type.STRING, enum=["left", "center", "right", "justify"]),
+                    "style": types.Schema(type=types.Type.STRING, description="'normal', 'title', 'subtitle', 'heading 1', 'heading 2', 'heading 3' or a style name"),
+                    "occurrence": types.Schema(type=types.Type.INTEGER, description="Which match when the exact text repeats (1 = first)"),
+                },
+                required=["target"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="word_edit",
+            description="Writes in Word and reads the result back. new: blank document (optionally with text). insert: adds text at target ('end', 'start', 'after:title', 'after:3', 'before:2', 'cursor'). replace / delete: acts on target (as in word_format). undo: reverts the last steps. save: saves, with path for a new file.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "action": types.Schema(type=types.Type.STRING, enum=["new", "insert", "replace", "delete", "undo", "save"]),
+                    "target": types.Schema(type=types.Type.STRING),
+                    "text": types.Schema(type=types.Type.STRING, description="Text; a newline starts a new paragraph"),
+                    "path": types.Schema(type=types.Type.STRING, description="Absolute path, only to save a new file"),
+                    "occurrence": types.Schema(type=types.Type.INTEGER),
+                    "steps": types.Schema(type=types.Type.INTEGER, description="Steps to undo (default 1)"),
+                },
+                required=["action"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="office_command",
+            description="Runs a command on the current selection in Word, Excel or PowerPoint, whatever their interface language. Use it instead of shortcuts, which change with the language.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "command": types.Schema(type=types.Type.STRING, enum=office.OFFICE_COMMANDS),
+                    "on": types.Schema(type=types.Type.BOOLEAN, description="For bold, italic, underline, alignment...: true sets it (default), false removes it"),
+                },
+                required=["command"],
             ),
         ),
         types.FunctionDeclaration(
@@ -553,7 +655,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
     ]
 
 
-def build_live_config(settings: AppSettings) -> types.LiveConnectConfig:
+def build_live_config(settings: AppSettings, resume_handle: str | None = None) -> types.LiveConnectConfig:
     template = SYSTEM_INSTRUCTIONS.get(settings.language, SYSTEM_INSTRUCTIONS["en"])
     instruction = template.format(skills_index=skills.format_skills_index_for_prompt())
     return types.LiveConnectConfig(
@@ -569,21 +671,49 @@ def build_live_config(settings: AppSettings) -> types.LiveConnectConfig:
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
         tools=[types.Tool(function_declarations=build_tool_declarations())],
+        # Screen video fills the context in minutes: slide the window instead of ending the session,
+        # and keep a handle so a dropped connection resumes the same conversation.
+        context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
+        session_resumption=types.SessionResumptionConfig(handle=resume_handle),
     )
 
 
 class LiveBridgeSession:
-    def __init__(self, websocket: WebSocket, settings: AppSettings) -> None:
+    def __init__(
+        self,
+        websocket: WebSocket,
+        settings: AppSettings,
+        approval_banner: banner.ApprovalBanner | None = None,
+    ) -> None:
         self.websocket = websocket
+        self.approval_banner = approval_banner
         self.settings = settings
         self.safety_mode: SafetyMode = settings.safety_mode
         self.agy_runner = AntigravityRunner(default_workspace=settings.agy_workspace)
         self.pending_approvals: dict[str, asyncio.Future[bool]] = {}
         self.active_tool_tasks: dict[str, asyncio.Task[None]] = {}
+        self._wave: list[tuple[str, str]] = []  # (call id, content) of the actions requested without waiting for results
+        self._echoes: dict[str, str] = {}
         self._stopped = False
         self._client_send_lock = asyncio.Lock()
         self._ws_send_lock = asyncio.Lock()
+        self._ui_lock = asyncio.Lock()
+        self._release_ui: dict[str, Callable[[], None]] = {}
         self._session: Any = None
+        self._resume_handle: str | None = None
+        self._reconnects = 0
+        self._going_away = False
+        self._model = settings.gemini_live_model
+        self._exhausted: set[str] = set()
+        self.screen_surface = "monitor"
+        self.tracker = TaskTracker()
+        self._last_lines: list[str] = []
+        self._waiting_since = 0.0
+        self._nudges = 0
+        self._check_task: asyncio.Task[None] | None = None
+        self._promise_task: asyncio.Task[None] | None = None
+        self._turn_text = ""
+        self._turn_acted = False
 
     async def _ws_send_json(self, payload: dict[str, Any]) -> None:
         async with self._ws_send_lock:
@@ -621,28 +751,62 @@ class LiveBridgeSession:
             return True
         if tool_name not in ALL_MUTATING_TOOLS:
             return False
+        args = args or {}
+        if tool_name == "desktop_press_hotkey":
+            return _is_commit_hotkey(args.get("keys"))
+        if tool_name == "office_command":
+            return args.get("command") == "save"
+        if tool_name == "word_edit":
+            return args.get("action") in {"save", "delete"}
+        if tool_name == "desktop_run_sequence":
+            return self._sequence_needs_approval(args.get("steps"))
+        if tool_name == "dom_click":
+            return self._dom_click_needs_approval(args.get("target", ""))
+        if tool_name not in CLICK_TOOLS:
+            return False  # text being typed is not an action: "send" inside a sentence is harmless
 
-        # Inspect target labels/text for commit/destructive keywords (Save, Delete, Confirm, Submit, Send, etc.)
-        haystack_parts: list[str] = []
-        if args:
-            for k in ("name", "target", "label", "value", "text"):
-                v = args.get(k)
-                if isinstance(v, str):
-                    haystack_parts.append(v.lower())
-            if isinstance(args.get("steps"), list):
-                for st in args["steps"]:
-                    if isinstance(st, dict):
-                        for k in ("target", "value"):
-                            v = st.get(k)
-                            if isinstance(v, str):
-                                haystack_parts.append(v.lower())
-        if resolved:
-            for k in ("label", "element_name"):
-                v = resolved.get(k)
-                if isinstance(v, str):
-                    haystack_parts.append(v.lower())
-        blob = " ".join(haystack_parts)
-        return any(kw in blob for kw in COMMIT_KEYWORDS)
+        labels = [args.get(k) for k in ("name", "target", "label")]
+        labels += [(resolved or {}).get(k) for k in ("label", "element_name")]
+        return any(isinstance(v, str) and _COMMIT_RE.search(v) for v in labels)
+
+    def _is_destructive(self, tool_name: str, args: dict[str, Any], resolved: dict[str, Any] | None) -> bool:
+        """Deletes something, whatever the tool used to press the button."""
+        labels = [args.get("name"), args.get("target"), (resolved or {}).get("label")]
+        if tool_name == "dom_click":
+            labels.append(browser_dom.label_for(args.get("target", "")))
+        if tool_name == "word_edit" and args.get("action") == "delete":
+            return True
+        for step in args.get("steps") or []:
+            if isinstance(step, dict) and "click" in str(step.get("action")):
+                mark = som.get_som_mark(_int(step.get("mark_id"))) or {}
+                labels += [step.get("target"), mark.get("name"), browser_dom.label_for(step.get("target", ""))]
+        is_click = "click" in tool_name or tool_name == "desktop_run_sequence"
+        return is_click and any(isinstance(v, str) and _DESTRUCTIVE_RE.search(v) for v in labels)
+
+    @staticmethod
+    def _dom_click_needs_approval(target: Any) -> bool:
+        text = str(target).strip()
+        if re.fullmatch(r"(?:\d+_)?\d+", text):
+            label = browser_dom.label_for(text)
+            return label is None or bool(_COMMIT_RE.search(label)) or "submit" in label.lower()
+        return bool(_COMMIT_RE.search(text))
+
+    def _sequence_needs_approval(self, steps: Any) -> bool:
+        for step in steps if isinstance(steps, list) else []:
+            if not isinstance(step, dict):
+                continue
+            action = str(step.get("action", "")).lower()
+            if action == "dom_click" and self._dom_click_needs_approval(step.get("target", "")):
+                return True
+            if action == "hotkey" and _is_commit_hotkey(step.get("keys")):
+                return True
+            if action in {"click_element", "anchor_click"} and _COMMIT_RE.search(str(step.get("target", ""))):
+                return True
+            if action == "click_mark":
+                mark = som.get_som_mark(_int(step.get("mark_id")))
+                if mark and _COMMIT_RE.search(mark["name"]):
+                    return True
+        return False
 
     async def _request_approval(
         self,
@@ -666,12 +830,32 @@ class LiveBridgeSession:
         if resolved:
             payload["resolved"] = resolved
         await self._ws_send_json(payload)
+        shown = self.approval_banner  # the user is usually looking at another window, not at the page
         try:
-            return await asyncio.wait_for(fut, timeout=APPROVAL_TIMEOUT_SECONDS)
+            if shown is not None:
+                window = win32.window_title(win32.target_hwnd()) if tool_name in SCREEN_TOOLS else ""
+                await asyncio.to_thread(
+                    shown.ask,
+                    call_id,
+                    banner.describe(tool_name, args, resolved, self.settings.language),
+                    lambda yes: loop.call_soon_threadsafe(self.resolve_approval, call_id, yes),
+                    language=self.settings.language,
+                    window=window,
+                    image=preview_image,
+                    avoid=(resolved["x_px"], resolved["y_px"]) if resolved else None,
+                    danger=self._is_destructive(tool_name, args, resolved),
+                    seconds=APPROVAL_TIMEOUT_SECONDS,
+                )
+            approved = await asyncio.wait_for(fut, timeout=APPROVAL_TIMEOUT_SECONDS)
         except asyncio.TimeoutError:
             return False
         finally:
             self.pending_approvals.pop(call_id, None)
+            if shown is not None:
+                shown.dismiss(call_id)
+        if shown is not None:
+            await asyncio.to_thread(shown.wait_hidden)
+        return approved
 
     async def _pre_resolve_pointer_tool(
         self,
@@ -682,34 +866,29 @@ class LiveBridgeSession:
         Returns (resolved_meta, early_return_result).
         """
         if name == "desktop_click":
-            px, py = await asyncio.to_thread(desktop.norm_to_screen, args.get("x", 0), args.get("y", 0))
-            nx, ny = await asyncio.to_thread(desktop.screen_to_norm, px, py)
-            return {"method": "coords", "label": f"({args.get('x', 0)}, {args.get('y', 0)})", "x_px": px, "y_px": py, "x_norm": nx, "y_norm": ny}, None
+            if self.screen_surface != "monitor":
+                return None, {
+                    "status": "error",
+                    "error": (
+                        "The user is sharing a single window or tab, so video coordinates do not match the monitor. "
+                        "Use desktop_click_element, desktop_som_snapshot or desktop_locate_and_click."
+                    ),
+                }
+            px, py = desktop.norm_to_screen(args.get("x", 0), args.get("y", 0))
+            snap = await asyncio.to_thread(desktop.snap_to_control, px, py)
+            return self._resolved("coords", snap, snap.get("label") or f"({args.get('x', 0)}, {args.get('y', 0)})"), None
 
         if name == "desktop_click_element":
             found = await asyncio.to_thread(
                 desktop.desktop_find_element,
                 args.get("name", ""),
-                args.get("control_type", ""),
-                args.get("scope", "auto"),
+                args.get("control_type") or "",
+                args.get("scope") or "auto",
             )
             if not found.get("found"):
-                return None, {
-                    "status": "not_found",
-                    "message": f"Nessun elemento UIA trovato per '{args.get('name', '')}'. Prova desktop_locate_and_click.",
-                    "suggestions": found.get("suggestions", []),
-                }
+                return None, self._not_found(found, args.get("name", ""))
             el = found["element"]
-            return {
-                "method": "uia",
-                "label": f"{el['name']} [{el['type']}]",
-                "element_name": el["name"],
-                "element_type": el["type"],
-                "x_px": el["x_px"],
-                "y_px": el["y_px"],
-                "x_norm": el["x_norm"],
-                "y_norm": el["y_norm"],
-            }, None
+            return self._resolved("uia", el, f"{el['name']} [{el['type']}]", el["name"]), None
 
         if name == "desktop_locate_and_click":
             located = await asyncio.to_thread(
@@ -721,36 +900,20 @@ class LiveBridgeSession:
             if not located.get("found"):
                 return None, {
                     "status": "not_found",
-                    "message": f"Elemento visivo '{args.get('target', '')}' non trovato sullo screenshot full-res.",
+                    "message": located.get("message")
+                    or f"'{args.get('target', '')}' is not visible on screen. Scroll, or describe it differently.",
                 }
-            return {
-                "method": "vision_grounding",
-                "label": located.get("label", args.get("target", "")),
-                "box_2d": located.get("box_2d"),
-                "confidence": located.get("confidence"),
-                "x_px": located["x_px"],
-                "y_px": located["y_px"],
-                "x_norm": located["x_norm"],
-                "y_norm": located["y_norm"],
-            }, None
+            snap = await asyncio.to_thread(desktop.snap_to_control, located["x_px"], located["y_px"], 8)
+            meta = self._resolved("vision_grounding", snap, located.get("label") or args.get("target", ""), snap.get("label", ""))
+            meta["confidence"] = located.get("confidence")
+            return meta, None
 
         if name == "desktop_click_mark":
-            el = som.get_som_mark(int(args.get("mark_id", 0)))
-            if not el:
-                return None, {
-                    "status": "not_found",
-                    "message": f"Mark [{args.get('mark_id')}] not found. Call desktop_som_snapshot first.",
-                }
-            return {
-                "method": "som",
-                "label": f"[{args.get('mark_id')}] {el['name']} [{el['type']}]",
-                "element_name": el["name"],
-                "element_type": el["type"],
-                "x_px": el["x_px"],
-                "y_px": el["y_px"],
-                "x_norm": el["x_norm"],
-                "y_norm": el["y_norm"],
-            }, None
+            found = await asyncio.to_thread(som.resolve_mark, _int(args.get("mark_id")))
+            if found["status"] != "ok":
+                return None, found
+            el = found["element"]
+            return self._resolved("som", el, f"[{args.get('mark_id')}] {el['name']} [{el['type']}]", el["name"]), None
 
         if name == "anchor_click":
             loc = await asyncio.to_thread(
@@ -762,23 +925,51 @@ class LiveBridgeSession:
             )
             if not loc.get("found"):
                 return None, {"status": "not_found", **loc}
-            return {
-                "method": "visual_anchor",
-                "label": f"{loc['name']} (score={loc['score']})",
-                "element_name": loc["name"],
-                "x_px": loc["x_px"],
-                "y_px": loc["y_px"],
-                "x_norm": loc["x_norm"],
-                "y_norm": loc["y_norm"],
-            }, None
+            return self._resolved("visual_anchor", loc, f"{loc['name']} (score={loc['score']})", loc["name"]), None
 
         return None, None
+
+    @staticmethod
+    def _resolved(method: str, spot: dict[str, Any], label: str, element_name: str = "") -> dict[str, Any]:
+        px, py = int(spot["x_px"]), int(spot["y_px"])
+        nx, ny = desktop.screen_to_norm(px, py)
+        meta = {
+            "method": method,
+            "label": label,
+            "x_px": px,
+            "y_px": py,
+            "x_norm": nx,
+            "y_norm": ny,
+            "hwnd": int(spot.get("hwnd") or 0),
+        }
+        if element_name:
+            meta["element_name"] = element_name
+        if spot.get("row"):
+            meta["row"] = spot["row"]
+        if spot.get("snapped"):
+            meta["snapped"] = True
+        return meta
+
+    @staticmethod
+    def _not_found(found: dict[str, Any], query: str) -> dict[str, Any]:
+        """Keeps the reason (guard, hidden icon, twins...) so the model can correct itself."""
+        if found.get("ambiguous"):
+            return {
+                "status": "ambiguous",
+                "message": found["message"],
+                "candidates": som.register_marks(found["candidates"]),
+            }
+        return {
+            "status": "not_found",
+            "message": found.get("message") or f"No control named '{query}' in the active window. Try desktop_locate_and_click.",
+            "suggestions": found.get("suggestions", []),
+        }
 
     async def _run_sequence(self, steps: list[dict[str, Any]]) -> dict[str, Any]:
         if not isinstance(steps, list) or not steps:
             raise ValueError("steps must be a non-empty list.")
         results: list[dict[str, Any]] = []
-        for idx, step in enumerate(steps[:12], start=1):
+        for idx, step in enumerate(steps[:MAX_SEQUENCE_STEPS], start=1):
             if not isinstance(step, dict):
                 continue
             act = str(step.get("action", "")).strip().lower()
@@ -805,6 +996,10 @@ class LiveBridgeSession:
                     "left",
                     int(step.get("clicks", 1)),
                 )
+            elif act == "click_element":
+                r = await asyncio.to_thread(desktop.desktop_click_element, str(step.get("target", "")))
+                if r.get("candidates"):
+                    r["candidates"] = som.register_marks(r["candidates"])
             elif act == "anchor_click":
                 r = await asyncio.to_thread(
                     anchors.anchor_click,
@@ -823,7 +1018,7 @@ class LiveBridgeSession:
             elif act == "hotkey":
                 r = await asyncio.to_thread(desktop.desktop_press_hotkey, list(step.get("keys", [])))
             elif act == "scroll":
-                r = await asyncio.to_thread(desktop.desktop_scroll, int(step.get("clicks", -400)))
+                r = await asyncio.to_thread(desktop.desktop_scroll, step.get("direction") or "down", step.get("amount") or "page", step.get("x"), step.get("y"))
             elif act == "wait_ms":
                 ms = max(50, min(5000, int(step.get("ms", 200))))
                 await asyncio.sleep(ms / 1000.0)
@@ -832,9 +1027,44 @@ class LiveBridgeSession:
                 r = {"status": "error", "error": f"Unknown sequence action '{act}'"}
 
             results.append({"step": idx, "action": act, **r})
-            if r.get("status") in {"error", "not_found", "cdp_unavailable"}:
-                return {"status": "partial_error", "failed_step": idx, "steps": results}
-        return {"status": "ok", "completed_steps": len(results), "steps": results}
+            if r.get("status") not in {"ok", "warning"} or r.get("text_verified") is False or r.get("matched") is False:
+                return {
+                    "status": "partial_error",
+                    "failed_step": idx,
+                    "message": f"Stopped at step {idx}; the following steps were not executed.",
+                    "steps": results,
+                }
+        out: dict[str, Any] = {"status": "ok", "completed_steps": len(results), "steps": results}
+        if len(steps) > MAX_SEQUENCE_STEPS:
+            out["status"] = "partial_error"
+            out["message"] = f"Only the first {MAX_SEQUENCE_STEPS} steps were executed: send the remaining ones in a new call."
+        return out
+
+    async def _scroll_until(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Screen after screen until a text appears. Here and not in a thread, so that a stop takes effect at once."""
+        wanted = [pixels.fold(w) for w in str(args["until_text"]).split("|") if w.strip()]
+        words = re.compile("|".join(rf"(?<!\w){re.escape(w)}(?!\w)" for w in wanted))
+        # What is already on screen (a menu, a fixed bar) is not what the user is looking for further on.
+        start = await asyncio.to_thread(desktop.desktop_read_screen)
+        known = {pixels.fold(line) for line in start.get("lines") or []}
+        result: dict[str, Any] = {}
+        for screens in range(1, MAX_SCROLL_SCREENS + 1):
+            result = await asyncio.to_thread(
+                desktop.desktop_scroll, args.get("direction") or "down", "page", args.get("x"), args.get("y")
+            )
+            result["screens"] = screens
+            if not result["moved"]:
+                break
+            fresh = [line for line in result["now_visible"] if pixels.fold(line) not in known]
+            hit = next((line for line in fresh if words.search(pixels.fold(line))), None)
+            if hit:
+                return {**result, "found": True, "found_line": hit}
+        result["found"] = False
+        result["message"] = (
+            f"'{args['until_text']}' did not appear in {result['screens']} screens. The section may have another title: read "
+            "now_visible, or try other words separated by |. Tell the user what you see instead of guessing."
+        )
+        return result
 
     async def _dispatch_tool(
         self,
@@ -847,42 +1077,32 @@ class LiveBridgeSession:
         if name == "desktop_get_info":
             return await asyncio.to_thread(desktop.desktop_get_info)
         if name == "desktop_list_elements":
-            return await asyncio.to_thread(
+            listing = await asyncio.to_thread(
                 desktop.desktop_list_elements,
-                args.get("filter_text", ""),
-                args.get("max_elements", 40),
-                args.get("scope", "auto"),
+                args.get("filter_text") or "",
+                args.get("max_elements") or 40,
+                args.get("scope") or "auto",
             )
-        if name in {"desktop_click", "desktop_click_element", "desktop_locate_and_click", "desktop_click_mark", "anchor_click"} and resolved:
+            return {**listing, "elements": som.register_marks(listing["elements"])}
+        if name in CLICK_TOOLS and resolved:
             click_res = await asyncio.to_thread(
                 desktop.desktop_click_px,
                 resolved["x_px"],
                 resolved["y_px"],
-                args.get("button", "left"),
-                args.get("clicks", 1),
+                args.get("button") or "left",
+                args.get("clicks") or 1,
+                resolved.get("hwnd", 0),
             )
+            if name == "desktop_click_mark" and click_res["status"] == "ok":
+                checked = await asyncio.to_thread(som.checkbox_state, _int(args.get("mark_id")))
+                if checked is not None:
+                    click_res["checked_now"] = checked
             return {
                 **click_res,
                 "method": resolved.get("method"),
                 "label": resolved.get("label"),
+                **({"row": resolved["row"]} if resolved.get("row") else {}),
             }
-        if name == "desktop_click":
-            return await asyncio.to_thread(
-                desktop.desktop_click,
-                args.get("x", 0),
-                args.get("y", 0),
-                args.get("button", "left"),
-                args.get("clicks", 1),
-            )
-        if name == "desktop_click_element":
-            return await asyncio.to_thread(
-                desktop.desktop_click_element,
-                args.get("name", ""),
-                args.get("control_type", ""),
-                args.get("button", "left"),
-                args.get("clicks", 1),
-                args.get("scope", "auto"),
-            )
         if name == "desktop_move":
             return await asyncio.to_thread(desktop.desktop_move, args.get("x", 0), args.get("y", 0))
         if name == "desktop_drag":
@@ -902,10 +1122,13 @@ class LiveBridgeSession:
             )
         if name == "desktop_press_hotkey":
             return await asyncio.to_thread(desktop.desktop_press_hotkey, args.get("keys", []))
+        if name == "desktop_scroll" and str(args.get("until_text") or "").strip():
+            return await self._scroll_until(args)
         if name == "desktop_scroll":
             return await asyncio.to_thread(
                 desktop.desktop_scroll,
-                args.get("clicks", 0),
+                args.get("direction") or "down",
+                args.get("amount") or "page",
                 args.get("x"),
                 args.get("y"),
             )
@@ -914,12 +1137,16 @@ class LiveBridgeSession:
         if name == "browser_navigate":
             return await asyncio.to_thread(desktop.browser_navigate, args.get("url", ""))
         if name == "desktop_verify_screen":
-            return await asyncio.to_thread(
-                grounding.verify_screen_state,
-                args.get("expected_state", ""),
-                self.settings.gemini_api_key,
-                self.settings.gemini_grounding_model,
-            )
+            return await self._verify(args.get("expected_state", ""))
+        if name == "desktop_read_screen":
+            await asyncio.to_thread(self._new_text_on_screen)
+            return await asyncio.to_thread(desktop.desktop_read_screen, args.get("filter_text") or "")
+        if name == "desktop_select_text":
+            return await asyncio.to_thread(desktop.desktop_select_text, args.get("text", ""), _int(args.get("occurrence"), 1))
+        if name == "word_read":
+            return await asyncio.to_thread(office.word_read, _int(args.get("start"), 1), _int(args.get("count"), 40))
+        if name in {"word_format", "word_edit", "office_command"}:
+            return await asyncio.to_thread(lambda: getattr(office, name)(**args))
         if name == "desktop_list_windows":
             return await asyncio.to_thread(desktop.desktop_list_windows, args.get("filter_text", ""))
         if name == "desktop_focus_window":
@@ -935,7 +1162,9 @@ class LiveBridgeSession:
         if name == "skill_list":
             return {"status": "ok", "skills": skills.skill_list()}
         if name == "skill_read":
-            return skills.skill_read(args.get("name", ""))
+            found = skills.skill_read(args.get("name", ""))
+            found.pop("body", None)  # 'content' already includes it
+            return found
         if name == "skill_save":
             return skills.skill_save(
                 name=args.get("name", ""),
@@ -970,14 +1199,9 @@ class LiveBridgeSession:
                 args.get("scope", "foreground"),
                 args.get("max_elements", 45),
             )
-            if som_jpeg and session is not None and not self._stopped:
-                try:
-                    async with self._client_send_lock:
-                        await session.send_realtime_input(
-                            video=types.Blob(data=som_jpeg, mime_type="image/jpeg")
-                        )
-                except Exception:
-                    pass
+            await asyncio.to_thread(self._new_text_on_screen)
+            if som_jpeg:
+                await self._send_frame(session, som_jpeg)
             return meta
         if name == "desktop_fill_mark":
             return await asyncio.to_thread(
@@ -1030,157 +1254,331 @@ class LiveBridgeSession:
 
         raise ValueError(f"Unknown tool '{name}'.")
 
-    async def _send_tool_response(self, session: Any, call_id: str, name: str, result: dict[str, Any]) -> None:
-        if session is None or self._stopped:
+    async def _send_frame(self, session: Any, jpeg: bytes) -> None:
+        live = self._session or session
+        if live is None or self._stopped or not hasattr(live, "send_realtime_input"):
             return
-        async with self._client_send_lock:
-            await session.send_tool_response(
-                function_responses=[
-                    types.FunctionResponse(
-                        id=call_id,
-                        name=name,
-                        response=result,
-                    )
-                ]
-            )
+        try:
+            async with self._client_send_lock:
+                await live.send_realtime_input(video=types.Blob(data=jpeg, mime_type="image/jpeg"))
+        except Exception:
+            pass
 
-    async def execute_tool_call(self, session: Any, call: Any) -> dict[str, Any]:
-        call_id = str(getattr(call, "id", "") or f"call-{time.time_ns()}")
+    async def _send_tool_response(self, session: Any, call_id: str, name: str, result: dict[str, Any]) -> None:
+        live = self._session or session
+        if live is None or self._stopped:
+            return
+        try:
+            async with self._client_send_lock:
+                await live.send_tool_response(
+                    function_responses=[types.FunctionResponse(id=call_id, name=name, response=result)]
+                )
+            self._waiting_since = time.monotonic()
+        except Exception as exc:
+            # The connection dropped mid-action: the receiver loop reconnects.
+            await self._ws_send_json({"type": "warning", "message": f"Tool result not delivered: {exc}"})
+
+    async def execute_tool_call(self, session: Any, call: Any, call_id: str = "") -> dict[str, Any]:
+        call_id = call_id or str(getattr(call, "id", "") or f"call-{time.time_ns()}")
         name = str(getattr(call, "name", "") or "")
         raw_args = getattr(call, "args", None)
         args = dict(raw_args) if isinstance(raw_args, dict) else {}
+        started = time.perf_counter()
 
-        t0 = time.perf_counter()
+        async def report(status: str, result: dict[str, Any] | None = None) -> None:
+            event: dict[str, Any] = {"type": "tool_event", "call_id": call_id, "tool": name, "args": args, "status": status}
+            if result is not None:
+                event.update(duration_ms=round((time.perf_counter() - started) * 1000), result=result)
+            await self._ws_send_json(event)
 
         try:
-            resolved, early_result = await self._pre_resolve_pointer_tool(name, args)
-            if early_result is not None:
-                duration_ms = round((time.perf_counter() - t0) * 1000)
-                await self._ws_send_json(
-                    {
-                        "type": "tool_event",
-                        "call_id": call_id,
-                        "tool": name,
-                        "args": args,
-                        "status": "error",
-                        "duration_ms": duration_ms,
-                        "result": early_result,
-                    }
-                )
-                await self._send_tool_response(session, call_id, name, early_result)
-                return early_result
+            if name in UNQUEUED_TOOLS:
+                status, result = await self._run_tool(session, call_id, name, args, report)
+            else:
+                # One mouse, one keyboard: parallel calls run strictly in the order they were requested.
+                await self._ui_lock.acquire()
+                held = [True]
 
-            if self.requires_approval(name, args=args, resolved=resolved):
-                preview_image = ""
-                if resolved and "x_px" in resolved and "y_px" in resolved:
-                    preview_image = await asyncio.to_thread(
-                        desktop.capture_target_preview_b64,
-                        resolved["x_px"],
-                        resolved["y_px"],
-                    )
-                approved = await self._request_approval(
-                    call_id,
-                    name,
-                    args,
-                    preview_image=preview_image,
-                    resolved=resolved,
-                )
-                if not approved:
-                    result = {
-                        "status": "rejected_by_user",
-                        "reason": "L'utente ha rifiutato o lasciato scadere l'approvazione.",
-                    }
-                    await self._ws_send_json(
-                        {
-                            "type": "tool_event",
-                            "call_id": call_id,
-                            "tool": name,
-                            "args": args,
-                            "status": "rejected",
-                            "duration_ms": round((time.perf_counter() - t0) * 1000),
-                            "result": result,
-                        }
-                    )
-                    await self._send_tool_response(session, call_id, name, result)
-                    return result
+                def release() -> None:
+                    if held:
+                        held.clear()
+                        self._ui_lock.release()
 
-            await self._ws_send_json(
-                {
-                    "type": "tool_event",
-                    "call_id": call_id,
-                    "tool": name,
-                    "args": args,
-                    "status": "running",
-                }
-            )
-
-            result = await self._dispatch_tool(call_id, name, args, resolved=resolved, session=session)
-            # Push a fresh high-res screen frame into Gemini Live right after any mutating desktop action
-            if name in desktop.MUTATING_DESKTOP_TOOLS and session is not None and not self._stopped:
-                fresh_jpeg = await asyncio.to_thread(desktop.capture_live_jpeg_bytes)
-                if fresh_jpeg:
-                    try:
-                        async with self._client_send_lock:
-                            await session.send_realtime_input(
-                                video=types.Blob(data=fresh_jpeg, mime_type="image/jpeg")
-                            )
-                    except Exception:
-                        pass
-            duration_ms = round((time.perf_counter() - t0) * 1000)
-            final_status = "error" if result.get("status") == "error" else "completed"
-            await self._ws_send_json(
-                {
-                    "type": "tool_event",
-                    "call_id": call_id,
-                    "tool": name,
-                    "args": args,
-                    "status": final_status,
-                    "duration_ms": duration_ms,
-                    "result": result,
-                }
-            )
-            await self._send_tool_response(session, call_id, name, result)
-            return result
+                self._release_ui[call_id] = release
+                try:
+                    status, result = await self._run_tool(session, call_id, name, args, report)
+                finally:
+                    self._release_ui.pop(call_id, None)
+                    release()
         except asyncio.CancelledError:
-            result = {"status": "cancelled", "reason": "Operazione annullata."}
-            await self._ws_send_json(
-                {
-                    "type": "tool_event",
-                    "call_id": call_id,
-                    "tool": name,
-                    "args": args,
-                    "status": "cancelled",
-                    "duration_ms": round((time.perf_counter() - t0) * 1000),
-                    "result": result,
-                }
-            )
+            await report("cancelled", {"status": "cancelled", "reason": "Operation cancelled."})
             raise
         except Exception as exc:
-            result = {"status": "error", "error": str(exc)}
-            await self._ws_send_json(
-                {
-                    "type": "tool_event",
-                    "call_id": call_id,
-                    "tool": name,
-                    "args": args,
-                    "status": "error",
-                    "duration_ms": round((time.perf_counter() - t0) * 1000),
-                    "result": result,
-                }
-            )
-            await self._send_tool_response(session, call_id, name, result)
-            return result
+            status, result = "error", {"status": "error", "error": str(exc) or type(exc).__name__}
         finally:
             self.active_tool_tasks.pop(call_id, None)
 
+        await report(status, result)
+        if result.get("status") != "halted":  # an answer would feed the loop
+            await self._send_tool_response(session, call_id, name, result)
+        return result
+
+    async def _run_tool(
+        self,
+        session: Any,
+        call_id: str,
+        name: str,
+        args: dict[str, Any],
+        report: Any,
+    ) -> tuple[str, dict[str, Any]]:
+        """Resolve target -> ask approval if needed -> act -> push a fresh frame."""
+        if name not in UNQUEUED_TOOLS and name != "shell_run" and win32.is_session_locked():
+            return "error", {
+                "status": "error",
+                "error": "The PC is locked: mouse, keyboard and screen are unavailable until the user unlocks it. Tell the user.",
+            }
+        echo = self._echoes.pop(call_id, "")
+        if echo == "block":
+            return "completed", dict(ECHO_RESULT)
+        refusal = self.tracker.refusal(name, args, acts=name in SCREEN_TOOLS)
+        if self.tracker.refused > MAX_REFUSED:
+            if self.tracker.refused == MAX_REFUSED + 1:
+                self.tracker.pending = False
+                text = halt_message(self.settings.language)
+                await self._forward("send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+            return "error", {"status": "halted", "error": "Repeated refused calls: the assistant was stopped."}
+        if refusal:
+            return "error", {"status": "error", "error": refusal}
+        state = self.tracker.already_switched(name, args)
+        if state is not None:
+            return "completed", {
+                "status": "ok",
+                "checked_now": state,
+                "note": "Not clicked again: you already switched it in this request and a second click would undo it.",
+            }
+        target_window = 0
+        if name in FOCUS_TOOLS:
+            target_window = await asyncio.to_thread(desktop.ensure_target_foreground)
+
+        if name in WEB_REDIRECTED_TOOLS and await self._web_page_in_front():
+            return "error", {
+                "status": "use_dom_tools",
+                "message": (
+                    "The window in front is a web page and the browser bridge controls it. Use dom_list_elements, dom_click and "
+                    "dom_fill: they also reach what is scrolled out of view, dialogs and frames."
+                ),
+            }
+
+        resolved, early_result = await self._pre_resolve_pointer_tool(name, args)
+        if early_result is not None:
+            return "error", early_result
+
+        # While correcting itself the assistant may be confused: it never deletes without a yes, in any mode.
+        correcting = self.tracker.failed_checks > 0 and self._is_destructive(name, args, resolved)
+        if correcting or self.requires_approval(name, args=args, resolved=resolved):
+            if self.tracker.declined:
+                self.tracker.refused += 1
+                return "rejected", {
+                    "status": "rejected_by_user",
+                    "reason": "The user has already said no in this request and was not asked again. Stop here, do not look for "
+                    "another way: say in one sentence what was not done, then wait for the user.",
+                }
+            if echo:
+                return "completed", dict(ECHO_RESULT)
+            preview_image = ""
+            if resolved:
+                preview_image = await asyncio.to_thread(
+                    desktop.capture_target_preview_b64, resolved["x_px"], resolved["y_px"]
+                )
+            if name in UNQUEUED_TOOLS:
+                # Nothing may move the mouse while the banner is up: an automatic click could land on "yes".
+                async with self._ui_lock:
+                    approved = await self._request_approval(call_id, name, args)
+            else:
+                approved = await self._request_approval(call_id, name, args, preview_image=preview_image, resolved=resolved)
+            if not approved:
+                self.tracker.declined = True
+                return "rejected", {
+                    "status": "rejected_by_user",
+                    "reason": "The user rejected the action or did not answer in time. Do not retry and do not look for another "
+                    "way: say in one sentence what was not done, then wait for the user.",
+                }
+            # Approving in the page moved the focus to the console: give it back before typing or clicking.
+            if target_window and win32.foreground_hwnd() != target_window:
+                await asyncio.to_thread(win32.force_foreground, target_window)
+                await asyncio.sleep(0.1)
+
+        await report("running")
+        before = None
+        if name in SCREEN_TOOLS and self.tracker.before is None:
+            before = await asyncio.to_thread(desktop.grab_screen)
+        early = None
+        if name == "shell_run" and call_id in self._release_ui:
+            early = asyncio.get_running_loop().call_later(SHELL_QUEUE_SECONDS, self._release_ui[call_id])
+        try:
+            limit = None if name in UNQUEUED_TOOLS or name == "shell_run" else MAX_TOOL_SECONDS  # shell_run has its own
+            async with asyncio.timeout(limit):
+                result = await self._dispatch_tool(call_id, name, args, resolved=resolved, session=session)
+        except TimeoutError:
+            result = {"status": "error", "error": f"No answer after {MAX_TOOL_SECONDS:.0f}s. Look at the screen before going on."}
+        finally:
+            if early:
+                early.cancel()
+
+        if name == "shell_run":
+            self.tracker.ran(args, result)
+        if name in SCREEN_TOOLS and target_window and win32.window_gone(target_window):
+            result["window_closed"] = True
+
+        # Push a fresh screen frame into Gemini Live right after any action that changes the screen
+        if name in SCREEN_TOOLS and session is not None and not self._stopped:
+            fresh_jpeg = await asyncio.to_thread(desktop.capture_live_jpeg_bytes)
+            if fresh_jpeg:
+                await self._send_frame(session, fresh_jpeg)
+        failed = result.get("status") in {"error", "partial_error", "ambiguous", "stale", "covered", "occluded", "not_found"}
+        if name in SCREEN_TOOLS and name.startswith(("desktop_", "anchor_")):
+            shown = await asyncio.to_thread(self._new_text_on_screen)
+            if shown:
+                result["screen_now_shows"] = shown
+        if name in SCREEN_TOOLS:
+            # A sequence that stopped half-way has still changed something
+            self.tracker.acted(name, args, result, failed and result.get("status") != "partial_error", before)
+        return ("error" if failed else "completed"), result
+
+    async def _web_page_in_front(self) -> bool:
+        hwnd = win32.target_hwnd()
+        if not hwnd or not win32.is_browser_hwnd(hwnd):
+            return False
+        try:
+            return await browser_dom.controls_window(win32.window_title(hwnd), self.settings.cdp_port)
+        except Exception:
+            return False
+
+    async def _verify(self, expected: str = "") -> dict[str, Any]:
+        """Independent check against the user's own words. A positive answer settles the task."""
+        check = await asyncio.to_thread(
+            grounding.verify_screen_state,
+            expected,
+            self.settings.gemini_api_key,
+            self.settings.gemini_grounding_model,
+            self.tracker.request_to_judge,
+            list(self.tracker.actions),
+            self.tracker.reply,
+            self.tracker.before,
+        )
+        if check["achieved"]:
+            self.tracker.verified()
+        else:
+            self.tracker.check_failed()
+        return check
+
+    def _new_text_on_screen(self) -> list[str]:
+        """What the program answered. Only for windows read from pixels (RDP, old ERPs), where nothing else tells."""
+        lines = desktop.picture_lines()
+        if lines is None:
+            return []
+        known = {pixels.fold(line) for line in self._last_lines}
+        self._last_lines = lines
+        return [line for line in lines if pixels.fold(line) not in known][:14] if known else []
+
+    def _schedule_check(self) -> None:
+        if self.tracker.declined:
+            # Not done because the user said no: nothing to correct. The next turn starts from the user, whose words
+            # may be transcribed after the assistant has already acted on them.
+            self.tracker.pending = False
+            self.tracker.declined = bool(self.active_tool_tasks)
+            return
+        if self.tracker.pending and not self.active_tool_tasks and (self._check_task is None or self._check_task.done()):
+            self._check_task = asyncio.create_task(self._auto_check())
+
+    def _turn_finished(self) -> None:
+        said, acted = self._turn_text, self._turn_acted
+        self._turn_text, self._turn_acted = "", False
+        if not acted and not self.active_tool_tasks and self._nudges < 2 and announces_action(said):
+            self._promise_task = asyncio.create_task(self._hold_to_promise(said))
+
+    async def _hold_to_promise(self, said: str) -> None:
+        await asyncio.sleep(PROMISE_SECONDS)  # the action may simply arrive a little later
+        if self._stopped or self._turn_acted or self._turn_text or self.active_tool_tasks or self.tracker.declined:
+            return
+        self._nudges += 1
+        text = promise_message(self.settings.language, said)
+        await self._forward("send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+
+    def _cancel_check(self) -> None:
+        if self._promise_task is not None and not self._promise_task.done():
+            self._promise_task.cancel()
+        if self._check_task is not None and not self._check_task.done():
+            self._check_task.cancel()
+
+    async def _auto_check(self) -> None:
+        """Runs when the assistant ends its turn without proof. The user should never be the one who notices."""
+        await asyncio.sleep(0.4)
+        if self._stopped or self.active_tool_tasks or not self.tracker.pending:
+            return
+        call_id, started = f"check-{time.time_ns()}", time.perf_counter()
+        event: dict[str, Any] = {"type": "tool_event", "call_id": call_id, "tool": "auto_check", "args": {"request": self.tracker.request}}
+        await self._ws_send_json({**event, "status": "running"})
+        try:
+            async with self._ui_lock:
+                check = await self._verify()
+        except asyncio.CancelledError:
+            await self._ws_send_json({**event, "status": "cancelled"})
+            raise
+        except Exception as exc:
+            check = {"status": "error", "error": str(exc)}
+        ok = check.get("achieved") is True
+        elapsed = round((time.perf_counter() - started) * 1000)
+        await self._ws_send_json({**event, "status": "completed" if ok else "error", "duration_ms": elapsed, "result": check})
+        if ok or check.get("status") == "error":
+            return
+        if check["assistant_admits"] or self.tracker.corrections > MAX_CORRECTIONS:
+            self.tracker.pending = False  # the user already knows
+            return
+        self.tracker.corrections += 1
+        message = correction_message(
+            self.settings.language, self.tracker.request, check, self.tracker.corrections > MAX_CORRECTIONS
+        )
+        self.tracker.reply = ""
+        await self._forward(
+            "send_client_content", turns={"role": "user", "parts": [{"text": message}]}, turn_complete=True
+        )
+
+    def _note_echo(self, call_id: str, name: str, args: Any) -> None:
+        """Live models sometimes send the same block of calls twice before seeing any result: that would add an order
+        line twice. "block": the click ends an exact copy of the actions before its twin. "repeat": the same click twice
+        in a row, which is legitimate on a "+" button and is only suppressed when it needs an approval."""
+        if name not in SCREEN_TOOLS:
+            return
+        if not self.active_tool_tasks:
+            self._wave.clear()
+        content = f"{name} {json.dumps(args if isinstance(args, dict) else {}, sort_keys=True, ensure_ascii=False)}"
+        done = [c for _, c in self._wave]
+        self._wave.append((call_id, content))
+        if content not in done or "click" not in name:
+            return
+        twin = len(done) - 1 - done[::-1].index(content)
+        between = done[twin + 1 :]
+        if not between:
+            if self._wave[twin][0] in self.active_tool_tasks:  # otherwise its result was known: it was a decision
+                self._echoes[call_id] = "repeat"
+        elif len(between) <= twin and done[twin - len(between) : twin] == between:
+            self._echoes[call_id] = "block"
+
     def _spawn_tool_calls(self, session: Any, function_calls: list[Any]) -> None:
+        self._turn_acted = True
         for call in function_calls:
             call_id = str(getattr(call, "id", "") or f"call-{time.time_ns()}")
-            task = asyncio.create_task(self.execute_tool_call(session, call))
+            self._note_echo(call_id, str(getattr(call, "name", "") or ""), getattr(call, "args", None))
+            task = asyncio.create_task(self.execute_tool_call(session, call, call_id))
             self.active_tool_tasks[call_id] = task
+
+    async def notify_emergency(self) -> None:
+        await self._ws_send_json({"type": "emergency_stopped"})
 
     async def emergency_stop(self) -> None:
         self._stopped = True
+        self._cancel_check()
         for call_id, fut in list(self.pending_approvals.items()):
             if not fut.done():
                 fut.set_result(False)
@@ -1199,19 +1597,32 @@ class LiveBridgeSession:
                 if self._stopped:
                     return
 
+                update = getattr(response, "session_resumption_update", None)
+                if update and getattr(update, "resumable", False) and getattr(update, "new_handle", None):
+                    self._resume_handle = update.new_handle
+                if getattr(response, "go_away", None):
+                    self._going_away = True
+
                 server_content = getattr(response, "server_content", None)
+                if server_content is not None or getattr(response, "tool_call", None):
+                    self._waiting_since = 0.0
                 if server_content is not None:
                     if getattr(server_content, "interrupted", False):
                         await self._ws_send_json({"type": "interrupted"})
 
                     input_tr = getattr(server_content, "input_transcription", None)
                     if input_tr and getattr(input_tr, "text", None):
+                        self._nudges = 0
+                        self._cancel_check()  # the user is speaking: listen instead of correcting
+                        self.tracker.user_said(input_tr.text)
                         await self._ws_send_json(
                             {"type": "transcript", "role": "user", "text": input_tr.text}
                         )
 
                     output_tr = getattr(server_content, "output_transcription", None)
                     if output_tr and getattr(output_tr, "text", None):
+                        self.tracker.assistant_said(output_tr.text)
+                        self._turn_text += output_tr.text
                         await self._ws_send_json(
                             {"type": "transcript", "role": "model", "text": output_tr.text}
                         )
@@ -1227,6 +1638,10 @@ class LiveBridgeSession:
                                 await self._ws_send_json({"type": "model_text", "text": text})
 
                     if getattr(server_content, "turn_complete", False):
+                        self._reconnects = 0
+                        self.tracker.turn_ended()
+                        self._schedule_check()
+                        self._turn_finished()
                         await self._ws_send_json({"type": "turn_complete"})
 
                 tool_call = getattr(response, "tool_call", None)
@@ -1243,7 +1658,27 @@ class LiveBridgeSession:
                         if fut and not fut.done():
                             fut.set_result(False)
 
-    async def _receive_from_browser(self, session: Any) -> None:
+                if self._going_away and self._resume_handle and not self.active_tool_tasks:
+                    return  # the server announced it will close: move to a new connection between two turns
+
+    async def _forward(self, method: str, **payload: Any) -> None:
+        """Sends to the current Live connection; input arriving while it is being replaced is dropped."""
+        session = self._session
+        if session is None:
+            return
+        try:
+            async with self._client_send_lock:
+                await getattr(session, method)(**payload)
+        except Exception:
+            pass  # the Gemini receiver notices the broken connection and handles it
+
+    async def add_context(self, text: str) -> None:
+        """Tells the running conversation about something new without asking for a reply."""
+        await self._forward(
+            "send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=False
+        )
+
+    async def _receive_from_browser(self) -> None:
         while not self._stopped:
             message = await self.websocket.receive()
             msg_type = message.get("type")
@@ -1256,15 +1691,13 @@ class LiveBridgeSession:
                 prefix = raw_bytes[0]
                 payload = raw_bytes[1:]
                 if prefix == PREFIX_AUDIO:
-                    async with self._client_send_lock:
-                        await session.send_realtime_input(
-                            audio=types.Blob(data=payload, mime_type="audio/pcm;rate=16000")
-                        )
+                    await self._forward(
+                        "send_realtime_input", audio=types.Blob(data=payload, mime_type="audio/pcm;rate=16000")
+                    )
                 elif prefix == PREFIX_VIDEO:
-                    async with self._client_send_lock:
-                        await session.send_realtime_input(
-                            video=types.Blob(data=payload, mime_type="image/jpeg")
-                        )
+                    await self._forward(
+                        "send_realtime_input", video=types.Blob(data=payload, mime_type="image/jpeg")
+                    )
                 continue
 
             raw_text = message.get("text")
@@ -1279,11 +1712,13 @@ class LiveBridgeSession:
             if action == "text":
                 text = str(data.get("text", "")).strip()
                 if text:
-                    async with self._client_send_lock:
-                        await session.send_client_content(
-                            turns={"role": "user", "parts": [{"text": text}]},
-                            turn_complete=True,
-                        )
+                    self._nudges = 0
+                    self._cancel_check()
+                    self.tracker.turn_ended()
+                    self.tracker.user_said(text)
+                    await self._forward(
+                        "send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True
+                    )
             elif action == "approval_decision":
                 self.resolve_approval(str(data.get("call_id", "")), bool(data.get("approved", False)))
             elif action == "set_safety_mode":
@@ -1291,47 +1726,112 @@ class LiveBridgeSession:
                 mode: SafetyMode = raw_m if raw_m in {"confirm", "smart", "auto"} else "smart"  # type: ignore[assignment]
                 self.safety_mode = mode
                 await self._ws_send_json({"type": "safety_mode_updated", "mode": mode})
+            elif action == "screen_source":
+                self.screen_surface = str(data.get("surface") or "monitor")
             elif action == "emergency_stop":
                 await self.emergency_stop()
                 return
+
+    async def _watch_stall(self) -> None:
+        """Wakes the model up when it received a tool result and then went silent, leaving the task half done."""
+        while not self._stopped:
+            await asyncio.sleep(1.0)
+            waiting = self._waiting_since
+            if not waiting or time.monotonic() - waiting < STALL_SECONDS or self.active_tool_tasks or self._nudges >= 2:
+                continue
+            self._nudges += 1
+            self._waiting_since = 0.0
+            await self._ws_send_json({"type": "warning", "message": "Gemini stalled after a tool result: asking it to continue."})
+            request = self.tracker.request
+            text = (
+                f"[CONTROLLO AUTOMATICO, non parla l'utente] Ti sei fermato dopo l'ultimo risultato. Completa la richiesta «{request}», oppure di' che cosa manca."
+                if self.settings.language == "it"
+                else f"[AUTOMATIC CHECK, this is not the user] You stopped after the last result. Complete the request \"{request}\", or say what is missing."
+            )
+            if self.tracker.declined:
+                text = (
+                    "[CONTROLLO AUTOMATICO, non parla l'utente] L'utente ha detto no: di' in una frase che cosa non è stato fatto, senza riprovare."
+                    if self.settings.language == "it"
+                    else "[AUTOMATIC CHECK, this is not the user] The user said no: say in one sentence what was not done, without retrying."
+                )
+            await self._forward("send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+
+    async def _switch_model(self) -> bool:
+        """Moves to a model with quota left. The conversation restarts, because it belongs to the old model."""
+        self._exhausted.add(self._model)
+        following = next((m for m in FALLBACK_LIVE_MODELS if m not in self._exhausted), None)
+        if following is None:
+            return False
+        await self._ws_send_json({"type": "model_switched", "from": self._model, "to": following})
+        self._model, self._resume_handle, self._reconnects = following, None, 0
+        return True
 
     async def run(self) -> None:
         client = genai.Client(
             api_key=self.settings.gemini_api_key,
             http_options={"api_version": "v1beta"},
         )
-        config = build_live_config(self.settings)
-
+        recv_browser: asyncio.Task[None] | None = None
+        restarted = False
+        stall_watch = asyncio.create_task(self._watch_stall())
         try:
-            async with client.aio.live.connect(model=self.settings.gemini_live_model, config=config) as session:
-                self._session = session
-                await self._ws_send_json(
-                    {
-                        "type": "ready",
-                        "model": self.settings.gemini_live_model,
-                        "voice": self.settings.gemini_voice,
-                        "safety_mode": self.safety_mode,
-                    }
-                )
+            while not self._stopped:
+                error: BaseException | None = None
+                self._going_away = False
+                config = build_live_config(self.settings, self._resume_handle)
+                try:
+                    async with client.aio.live.connect(model=self._model, config=config) as session:
+                        self._session = session
+                        await self._ws_send_json(
+                            {
+                                "type": "resumed" if recv_browser else "ready",
+                                "model": self._model,
+                                "voice": self.settings.gemini_voice,
+                                "safety_mode": self.safety_mode,
+                            }
+                        )
+                        if recv_browser is None:
+                            recv_browser = asyncio.create_task(self._receive_from_browser())
+                        if restarted:
+                            restarted = False
+                            text = restart_message(self.settings.language, self.tracker.request)
+                            await self._forward(
+                                "send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True
+                            )
+                        recv_gemini = asyncio.create_task(self._receive_from_gemini(session))
+                        await asyncio.wait({recv_gemini, recv_browser}, return_when=asyncio.FIRST_COMPLETED)
+                        if recv_browser.done():
+                            self._stopped = True
+                            recv_gemini.cancel()
+                            error = recv_browser.exception()
+                        else:
+                            error = recv_gemini.exception()
+                except Exception as exc:
+                    error = error or exc
+                finally:
+                    self._session = None
 
-                recv_gemini = asyncio.create_task(self._receive_from_gemini(session))
-                recv_browser = asyncio.create_task(self._receive_from_browser(session))
-
-                done, pending = await asyncio.wait(
-                    {recv_gemini, recv_browser},
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                self._stopped = True
-                for task in pending:
-                    task.cancel()
-                for task in done:
-                    exc = task.exception()
-                    if exc and not isinstance(exc, (WebSocketDisconnect, asyncio.CancelledError)):
-                        await self._ws_send_json({"type": "error", "message": str(exc)})
-        except WebSocketDisconnect:
-            pass
-        except Exception as exc:
-            await self._ws_send_json({"type": "error", "message": f"Connessione Gemini Live fallita: {exc}"})
+                if self._stopped:
+                    if error and not isinstance(error, (WebSocketDisconnect, asyncio.CancelledError)):
+                        await self._ws_send_json({"type": "error", "message": str(error)})
+                    break
+                if error is not None and "quota" in str(error).lower() and await self._switch_model():
+                    continue
+                self._reconnects += 1
+                if self._resume_handle and re.search("session not found|expired", str(error), re.IGNORECASE):
+                    # Gemini no longer knows the conversation: better a new one than a dead microphone.
+                    self._resume_handle = None
+                    if self._reconnects <= MAX_RECONNECTS:
+                        restarted = True
+                        await self._ws_send_json({"type": "warning", "message": "Gemini lost the conversation: starting a new one."})
+                        continue
+                if not self._resume_handle or self._reconnects > MAX_RECONNECTS:
+                    detail = str(error) if error else "connection closed by the server"
+                    await self._ws_send_json({"type": "error", "message": f"Gemini Live connection failed: {detail}"})
+                    break
+                await asyncio.sleep(0.3 * (self._reconnects - 1))
         finally:
+            stall_watch.cancel()
+            if recv_browser is not None and not recv_browser.done():
+                recv_browser.cancel()
             await self.emergency_stop()
-            self._session = None

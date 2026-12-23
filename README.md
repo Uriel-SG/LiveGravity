@@ -32,48 +32,79 @@ To create Windows shortcuts with the **LiveGravity** icon (in the project folder
 .\create_shortcut.ps1
 ```
 
-For maximum speed and 99.9% accuracy on Web apps and Web ERPs **using your already logged-in Chrome browser (zero re-login)**:
+To control Web apps and Web ERPs **inside your already logged-in Chrome** (no re-login):
 1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
-2. Click **Load unpacked** and select the `extension/` folder of this repository.
-3. The **LiveGravity DOM Bridge** badge turns **`ON`** and `EXT ON` appears in the LiveGravity top bar. *(Optionally, you can still use **Chrome CDP** on port `9222` as an alternative.)*
+2. Click **Load unpacked** and select the `extension/` folder of this repository. After an update, press **Reload** on the extension card.
+3. The **LiveGravity DOM Bridge** badge turns **`ON`** and `EXT ON` appears in the LiveGravity top bar. *(Alternatively, use **Chrome CDP** on port `9222`.)*
+
+Share the **entire screen**, not a single window: only then do video coordinates match the mouse.
 
 ## Key Features
 
-### 1. 3-Engine Precision Architecture (Web, Desktop & Legacy ERPs)
-- **Authenticated Chrome MV3 Extension + CDP DOM Bridge (~15ms, 99.9% accuracy)**:
-  - Runs directly inside your existing logged-in Chrome profile (`extension/`, WebSocket `/ws/extension`) with automatic fallback to Chrome CDP (`:9222`).
-  - `dom_list_elements`, `dom_click`, `dom_fill` (React/Vue/Angular & `contenteditable`-safe with `value` read-back verification), `dom_navigate`, `dom_list_tabs`, and `dom_switch_tab` — zero coordinate drift, immune to scrolling, bookmarks bars, or window resizing.
-- **Native Windows Apps & Desktop ERPs (UIA + Set-of-Marks, ~25ms, 100% accuracy)**:
-  - `desktop_som_snapshot` overlays numbered badges `[1]..[N]` on real UI Automation controls and streams the annotated frame to Gemini Live; `desktop_click_mark` and `desktop_fill_mark` hit exact mathematical UIA bounding-box centers.
-  - Full UIA coverage across the active window, Desktop icons (`SysListView32`), and Windows taskbar (`Shell_TrayWnd`), plus direct Desktop item launch (`desktop_open_app_or_url`).
-- **Legacy / Citrix / RDP Visual Anchors (OpenCV Template Matching, ~20ms)**:
-  - `anchor_save`, `anchor_list`, and `anchor_click` use fast `cv2.matchTemplate` matching with optional `(offset_x, offset_y)` pixel offsets for fixed labels/buttons in apps that expose neither DOM nor UIA.
-- **High-Res Vision Grounding Fallback (`box_2d`)**:
-  - `desktop_locate_and_click` captures a crisp primary-monitor screenshot and uses `gemini-flash-lite-latest` (`box_2d` `[ymin, xmin, ymax, xmax]`) + optional `0..1000` live coordinate grid overlay.
+### 1. Precision
+Every click goes through the most reliable engine available:
 
-### 2. Low-Latency Speed Engine
-- **Smart Selective Safety Mode (`Confirm` | `Smart` | `Auto`)**:
-  - **`Smart` (default)**: auto-executes fast, reversible actions (scrolling, filling form fields, navigation, SoM snapshots) with zero pause, while requiring manual approval (`Enter` / `Esc` + cropped red-crosshair preview) for high-impact or commit/destructive actions (*Save, Delete, Confirm, Submit, Send, PowerShell, Antigravity*).
-- **Batch Macro Execution (`desktop_run_sequence`)**:
-  - Executes up to 12 sequential form/UI steps (`dom_fill`, `dom_click`, `fill_mark`, `click_mark`, `anchor_click`, `type`, `hotkey`, `scroll`, `wait_ms`) in a single tool call, eliminating multi-turn round-trip latency.
-- **Adaptive Frame-Diff Streaming & Fast I/O**:
-  - Client-side frame-diff skip avoids resending static identical frames (with a 4s heartbeat), persistent `genai.Client` connection reuse, and tuned PyAutoGUI/settle timings.
+| Engine | Used for | How it finds the target |
+| :--- | :--- | :--- |
+| **DOM** (extension or CDP) | Web pages, iframes, open shadow DOM | Real elements with stable ids, one shared engine: `extension/page_agent.js` |
+| **UI Automation** | Windows apps and desktop ERPs | One cached query per window (`backend/tools/uia.py`), any depth, nameless fields labelled from the caption beside them |
+| **Local OCR + shapes** | Remote Desktop, Citrix, custom-drawn ERPs | Windows built-in text recognition plus field, button and checkbox detection (`backend/tools/pixels.py`), 0.1-0.4 s, nothing leaves the PC |
+| **Visual anchors** | Citrix, RDP, legacy apps | OpenCV template matching, tolerant to zoom, nearest twin wins |
+| **Vision grounding** | Anything else | Gemini `box_2d` on the full screen, then on an enlarged crop; large corrections are confirmed by another look |
 
-### 3. Self-Verification & Anti-Mistake Guards
-- **Post-Action Visual Diff & Focus Verification**:
-  - Every click, scroll, and hotkey computes a before/after visual diff (`screen_changed`, `pixel_diff_pct`), checks `focused_control`, and immediately pushes a fresh screen frame to Gemini Live — automatically flagging stuck scrolls (focus trapped in an `Edit` box), `WRONG TARGET` (browser address bar), or `NAVIGATION DRIFT` (accidental bookmark/tab switch).
-- **Independent Visual Verifier (`desktop_verify_screen`)**:
-  - Actively checks whether the current screen matches the expected outcome (`achieved: true|false`, `actual_state`, `issue`, `suggested_next_step`).
-- **Titlebar Close Guard & Browser Chrome Guard**:
-  - Blocks accidentally clicking a browser's top-right `X` when closing an inner modal/post, and blocks clicking Chrome's omnibox when searching for an in-page search box.
-- **Verified Window Management & Smart Shell Routing**:
-  - `desktop_list_windows`, `desktop_focus_window`, `desktop_close_window` (verifies `verified_closed` after `WM_CLOSE`), deterministic `browser_navigate(url)`, direct PowerShell/CMD (`shell_run`), and Antigravity CLI (`antigravity_run_task`).
+Guards applied before the mouse moves:
+- **Twins are never guessed.** Two "Delete" buttons return `ambiguous` with their ids and row context.
+- **Near misses are corrected.** A coordinate that falls just beside a control snaps to it.
+- **Covered targets are not clicked**, neither on the desktop (`occluded`) nor in pages (`covered`).
+- **Stale marks are re-checked** and followed if the window moved, refused if the control is gone.
+- **The LiveGravity console is never automated**, and focus returns to your app after an approval.
+- Titlebar close button, browser address bar and Windows taskbar are protected.
 
-### 4. Learning Mode, Skills & Installable PWA
-- **Learn by Watching & Reusable `SKILL.md` (`skills/*/SKILL.md`)**:
-  - Record live desktop demonstrations (clicks, UIA elements, window transitions, keyframes) and automatically synthesize reusable `SKILL.md` workflows with Gemini — plus a built-in **Skills** editor modal and `skill_list` / `skill_read` / `skill_save` tools.
-- **Installable Desktop Web App (PWA)**:
-  - Compliant `manifest.webmanifest` + Service Worker (`/sw.js`) with an in-app **Install App** button.
-- **Gemini Light / Dark & EN / IT**:
-  - Defaults to **System** theme (`prefers-color-scheme`) with manual **Light** / **Dark** toggle, and defaults to **English (`EN`)** with an instant **`EN / IT`** switcher for both the UI and Gemini Live's spoken language.
-- **Emergency Stop**: `Shift+Esc` or top-bar button + **End Session** 1-click disconnect + PyAutoGUI corner failsafe.
+**Safe when confused.** After a failed check nothing is deleted without your approval, in any mode; a checkbox is never switched back by a second click; an assistant that goes round in circles is stopped and must say what is done and what is not.
+
+**Never says "done" without proof.** When a result is not confirmed by the application itself, an independent inspector compares the screen before and after with what you asked, side effects included. If the assistant ends its turn without checking, the bridge checks for it and sends it back to fix the mistake.
+
+After each action the bridge waits until the interface has reacted, reports what changed (even a single checkbox), reads typed text back (`text_verified`, `matched`) and sends a fresh frame to Gemini.
+
+**Microsoft Office in any language.** Shortcuts change with the interface language (in Italian Word `Ctrl+B` saves), so Word is driven through its document model (`word_read`, `word_format`, `word_edit`) and Word, Excel and PowerPoint through language-independent commands (`office_command`). Shortcuts that would do something else are refused.
+
+### 2. Speed
+- Click plus verification adapts to the app instead of using fixed pauses.
+- `desktop_run_sequence` runs up to 12 steps in one call and stops at the first failure.
+- Actions requested in parallel are executed strictly in order: there is only one mouse.
+- When a Live model runs out of quota the session moves to another one; a model that goes silent mid-task is woken up.
+- Vision calls have a timeout and move to another model when a quota is exhausted.
+- Static frames are not resent; small changes are.
+
+### 3. Safety
+- **`Smart` (default)** runs reversible actions immediately and asks before *Save, Delete, Send, Pay...*, shell commands, app launches and shortcuts such as `Alt+F4`. **`Confirm`** asks for everything, **`Auto`** never asks.
+- **Approvals come to you.** The question appears in a small banner at the top of the screen, above every other window, with *Yes*, *No* and a sound; the page asks too, and the first answer counts. The banner never takes the focus from the program in use, is invisible to screen captures (the assistant cannot see or press it), and moves to the bottom when it would hide the target. A *No*, or 60 seconds of silence, is final until you speak again.
+- **Emergency stop**: `Shift+Esc` works system-wide during a live session, plus the top-bar button and the PyAutoGUI corner failsafe.
+- The local server only accepts its own page and the Chrome extension: other websites cannot connect to it.
+- Password fields are never read, neither in pages nor in Windows apps.
+
+### 4. Skills and learning
+- **Learn by Watching**: press record, perform the task, stop. Clicks, double clicks, drags, scrolls, shortcuts and the final text of each field become a `SKILL.md` with inputs, steps and checks. Plain keystrokes and passwords are not logged; text typed in ordinary fields and up to 10 screenshots are sent to Gemini to write the skill.
+- If Gemini is unavailable the recorded steps are saved as they are, so a demonstration is never lost.
+- A new skill is available immediately in the running conversation. You can also teach one by voice, or edit it in the **Skills** window.
+- Skills and anchors stay on your PC (`skills/` and `anchors/` are gitignored).
+
+### 5. Long conversations
+Context compression and session resumption keep a voice + screen session going beyond the Live API limits and reconnect after a network drop.
+
+### 6. Interface
+Installable PWA, light/dark/system theme, English and Italian for both interface and voice.
+
+## Limits
+- Only the **primary monitor** is captured and clicked.
+- Windows running **as administrator** ignore input from a normal process: start LiveGravity as administrator to control them.
+
+## Practice ERP
+
+`demo_erp/` is a small invented ERP with the same data in a web and a desktop version (the latter opaque to Windows, like Remote Desktop), seven spoken tasks and an automatic judge. See [demo_erp/README.md](demo_erp/README.md).
+
+## Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```

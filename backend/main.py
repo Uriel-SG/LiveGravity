@@ -3,9 +3,10 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, WebSocket
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from google import genai
 from pydantic import BaseModel
@@ -23,7 +24,7 @@ from backend.config import (
     save_settings,
 )
 from backend.live_bridge import LiveBridgeSession
-from backend.tools import anchors, browser_dom, desktop, skills
+from backend.tools import anchors, banner, browser_dom, desktop, recorder, skills, win32
 from backend.tools.extension_bridge import extension_bridge
 
 STATIC_DIR = PROJECT_ROOT / "static"
@@ -43,6 +44,7 @@ class SkillSaveRequest(BaseModel):
     description: str = ""
     content: str
     mode: str = "hybrid"
+    previous_slug: str = ""
 
 
 class RecordStartRequest(BaseModel):
@@ -95,12 +97,48 @@ def _list_live_models_sync(api_key: str) -> list[str]:
     return sorted(set(results))
 
 
+def _is_local_origin(origin: str | None, allowed_hosts: set[str], allow_extension: bool = False) -> bool:
+    """Browsers always send Origin. Without this check any web page the user visits could open
+    ws://127.0.0.1:8765/ws/live and operate the PC. Non-browser local clients send no Origin."""
+    if not origin:
+        return True
+    parts = urlsplit(origin)
+    if allow_extension and parts.scheme == "chrome-extension":
+        return True
+    return parts.scheme in {"http", "https"} and (parts.hostname or "") in allowed_hosts
+
+
 def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="LiveGravity")
     app.state.env_path = env_path or DEFAULT_ENV_PATH
     app.state.skills_dir = skills_dir or skills.SKILLS_DIR
-    app.state.skill_recorder = skills.SkillRecorder()
+    app.state.skill_recorder = recorder.SkillRecorder()
+    app.state.approval_banner = banner.ApprovalBanner()
+    allowed_hosts = {"127.0.0.1", "localhost", "::1", "testserver", load_settings(app.state.env_path).host}
+
+    @app.middleware("http")
+    async def only_local_pages(request: Request, call_next: Any) -> Any:
+        # The Host check also stops DNS rebinding (a remote name resolving to 127.0.0.1).
+        if request.url.hostname not in allowed_hosts or not _is_local_origin(request.headers.get("origin"), allowed_hosts):
+            return JSONResponse({"detail": "Forbidden origin."}, status_code=403)
+        return await call_next(request)
+
+    def ws_allowed(websocket: WebSocket, allow_extension: bool = False) -> bool:
+        return websocket.url.hostname in allowed_hosts and _is_local_origin(
+            websocket.headers.get("origin"), allowed_hosts, allow_extension
+        )
     app.state.active_sessions: set[LiveBridgeSession] = set()
+
+    async def on_panic() -> None:
+        for sess in list(app.state.active_sessions):
+            await sess.notify_emergency()
+        await stop_all_sessions()
+
+    async def stop_all_sessions() -> int:
+        sessions = list(app.state.active_sessions)
+        for sess in sessions:
+            await sess.emergency_stop()
+        return len(sessions)
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -175,10 +213,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
 
     @app.post("/api/emergency-stop")
     async def api_emergency_stop() -> dict[str, Any]:
-        sessions = list(app.state.active_sessions)
-        for sess in sessions:
-            await sess.emergency_stop()
-        return {"status": "ok", "stopped_sessions": len(sessions)}
+        return {"status": "ok", "stopped_sessions": await stop_all_sessions()}
 
     @app.get("/api/skills")
     async def api_skills_list() -> dict[str, Any]:
@@ -203,6 +238,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
                 content=payload.content,
                 mode=payload.mode,
                 skills_dir=app.state.skills_dir,
+                previous_slug=payload.previous_slug,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -217,56 +253,66 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
 
     @app.post("/api/skills/record/start")
     async def api_record_start(payload: RecordStartRequest) -> dict[str, Any]:
-        return app.state.skill_recorder.start(goal=payload.goal)
+        started = await asyncio.to_thread(app.state.skill_recorder.start, payload.goal)
+        if started["status"] in {"error", "unsupported"}:
+            raise HTTPException(status_code=500, detail=started.get("error", "Recording is only available on Windows."))
+        return started
 
     @app.post("/api/skills/record/stop")
     async def api_record_stop(payload: RecordStopRequest) -> dict[str, Any]:
-        rec = app.state.skill_recorder.stop()
-        events = rec.get("events", [])
-        keyframes = rec.get("keyframes", [])
-        skill_name = (payload.name or rec.get("goal") or "Recorded Skill").strip()
-        goal = (payload.goal or rec.get("goal") or skill_name).strip()
+        rec = await asyncio.to_thread(app.state.skill_recorder.stop)
+        events = rec["events"]
+        if not any(e["action"] != "window_focus" for e in events):
+            raise HTTPException(status_code=422, detail="Nothing was recorded: perform the task in another window, then stop.")
 
         settings = load_settings(app.state.env_path)
-        if not settings.gemini_api_key:
-            body = f"# {skill_name}\n\nRecorded {len(events)} events:\n\n```json\n{events}\n```"
-        else:
-            try:
-                body = await asyncio.to_thread(
-                    skills.synthesize_skill_from_recording,
-                    skill_name,
-                    goal,
-                    events,
-                    keyframes,
-                    settings.gemini_api_key,
-                    settings.gemini_grounding_model,
-                )
-            except Exception as exc:
-                raise HTTPException(status_code=502, detail=f"Skill synthesis failed: {exc}") from exc
+        goal = (payload.goal or rec["goal"]).strip()
+        learned = await asyncio.to_thread(
+            recorder.recording_to_skill,
+            payload.name.strip(),
+            goal,
+            rec,
+            settings.gemini_api_key,
+            settings.gemini_grounding_model,
+            settings.language,
+        )
 
         saved = None
         if payload.save:
             saved = skills.skill_save(
-                name=skill_name,
-                description=goal,
-                content=body,
+                name=learned["name"],
+                description=learned["description"],
+                content=learned["body"],
                 mode="hybrid",
                 skills_dir=app.state.skills_dir,
+                keep_existing=True,
             )
+            for sess in list(app.state.active_sessions):
+                await sess.add_context(
+                    f"[LiveGravity] New skill learned: `{saved['slug']}` ({saved['name']}): {saved['description']}. "
+                    "Read it with skill_read when the user asks for it."
+                )
         return {
             "status": "ok",
             "event_count": len(events),
-            "keyframe_count": len(keyframes),
+            "keyframe_count": len(rec["keyframes"]),
             "skill": saved,
-            "content": body,
+            "content": learned["body"],
+            "warning": learned["warning"],
         }
 
     @app.websocket("/ws/extension")
     async def ws_extension(websocket: WebSocket) -> None:
+        if not ws_allowed(websocket, allow_extension=True):
+            await websocket.close(code=1008)
+            return
         await extension_bridge.handle_websocket(websocket)
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:
+        if not ws_allowed(websocket):
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         settings = load_settings(app.state.env_path)
         if not settings.gemini_api_key:
@@ -276,12 +322,20 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
             await websocket.close(code=4001)
             return
 
-        bridge = LiveBridgeSession(websocket=websocket, settings=settings)
+        bridge = LiveBridgeSession(websocket=websocket, settings=settings, approval_banner=app.state.approval_banner)
         app.state.active_sessions.add(bridge)
+        loop = asyncio.get_running_loop()
+        # Shift+Esc must work while the assistant is driving another window, not only in this tab.
+        panic = win32.PanicHotkey(lambda: asyncio.run_coroutine_threadsafe(on_panic(), loop))
+        await asyncio.to_thread(panic.start)
+        await asyncio.to_thread(app.state.approval_banner.start)  # opened hidden, so that the first request is immediate
         try:
             await bridge.run()
         finally:
+            await asyncio.to_thread(panic.stop)
             app.state.active_sessions.discard(bridge)
+            if not app.state.active_sessions:
+                app.state.approval_banner.stop()
             try:
                 await websocket.close()
             except Exception:

@@ -1,0 +1,254 @@
+"""Keeps the assistant honest: nothing counts as done until something other than its own word proves it.
+
+The Live model tends to say "done" right after acting. The tracker remembers what the user asked, what was
+done and whether a proof exists. When a turn ends without one, the bridge runs an independent check and, if
+the result is wrong, sends the model back to fix it before the user has to point it out.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+MAX_CORRECTIONS = 2
+MAX_ACTIONS = 45  # one spoken request never needs more: beyond this the assistant is lost
+MAX_LOOKS = 60
+MAX_REPEATS = 4
+MAX_REFUSED = 8
+
+# Tools that prepare the ground but are never the result the user asked for.
+_NEUTRAL_TOOLS = {"desktop_scroll", "desktop_move", "desktop_focus_window", "dom_switch_tab"}
+_MUST_VERIFY = (
+    "NOT VERIFIED YET. Do not tell the user it is done: finish the remaining steps, then call desktop_verify_screen "
+    "with the result the user asked for, including what must have stayed unchanged."
+)
+
+
+def is_proven(result: dict[str, Any], args: dict[str, Any]) -> bool:
+    """True when the tool itself read the outcome back from the application."""
+    if any(result.get(key) is True for key in ("verified", "verified_closed", "verified_active", "window_ready")):
+        return True
+    if result.get("loaded") is True:
+        return True
+    # A field that contains the text is proof of typing, not of what Enter triggered afterwards.
+    return not args.get("press_enter") and (result.get("text_verified") is True or result.get("matched") is True)
+
+
+class TaskTracker:
+    def __init__(self) -> None:
+        self._utterances: list[str] = []
+        self._listening = False
+        self.reply = ""
+        self.actions: list[str] = []
+        self.before: Any = None
+        self.pending = False
+        self.corrections = 0
+        self.failed_checks = 0
+        self.declined = False  # the user said no: final until they speak again
+        self.refused = 0  # calls turned down in this request
+        self._calls: dict[str, int] = {}
+        self._acts = self._looks = 0
+        self._commands: set[str] = set()  # shell commands already carried out in this session
+        self._switched: dict[str, bool] = {}  # checkboxes clicked in this request and their state
+
+    @property
+    def request(self) -> str:
+        """Last things the user said: a correction such as 'no, only the title' needs what came before it."""
+        return " / ".join(u.strip() for u in self._utterances[-3:] if u.strip())
+
+    @property
+    def request_to_judge(self) -> str:
+        """For the inspector: an earlier request, already dealt with, must not be found "undone" by a later one."""
+        *earlier, latest = [u.strip() for u in self._utterances[-3:] if u.strip()] or [""]
+        if not earlier:
+            return latest
+        return f"{latest}\n(Said before, only to understand the request above, NOT to be judged: {' / '.join(earlier)})"
+
+    def user_said(self, text: str) -> None:
+        if not self._listening:  # first words of a new request
+            self._listening = True
+            self._utterances = [*self._utterances[-2:], ""]
+            self.corrections = 0
+            self.failed_checks = 0
+            self.declined = False
+            self.refused = 0
+            self._calls.clear()
+            self._switched.clear()
+            self._acts = self._looks = 0
+            self.reply = ""
+            if not self.pending:
+                self.actions.clear()
+                self.before = None
+        self._utterances[-1] += text
+
+    def assistant_said(self, text: str) -> None:
+        self._listening = False
+        self.reply = (self.reply + text)[-600:]
+
+    def turn_ended(self) -> None:
+        self._listening = False
+
+    @staticmethod
+    def _key(name: str, args: dict[str, Any]) -> str:
+        return f"{name} {json.dumps(args, sort_keys=True, ensure_ascii=False)}"
+
+    def already_switched(self, name: str, args: dict[str, Any]) -> bool | None:
+        """State of a checkbox this request already clicked: a second click would undo the first."""
+        return self._switched.get(self._key(name, args))
+
+    def refusal(self, name: str, args: dict[str, Any], acts: bool) -> str:
+        """Circuit breaker: a confused assistant that keeps clicking in an ERP is worse than one that gives up."""
+        self._acts += acts
+        self._looks += not acts
+        key = self._key(name, args)
+        self._calls[key] = self._calls.get(key, 0) + 1
+        if self._acts > MAX_ACTIONS or self._looks > MAX_LOOKS:
+            self.pending = False
+            self.refused += 1
+            return (
+                "STOP: too many actions for one request, you are going round in circles. Do nothing else. Tell the user what "
+                "is certainly done, what is not, and ask how to proceed."
+            )
+        if name == "shell_run" and self.failed_checks and str(args.get("command", "")).strip() in self._commands:
+            self.refused += 1
+            return "This command has already been run: a correction never runs it again. If the user wants it repeated, ask."
+        if acts and name != "desktop_scroll" and self._calls[key] > MAX_REPEATS:  # a long page takes many equal scrolls
+            self.refused += 1
+            return "You already made this exact call several times in this request without progress. Change approach or ask the user."
+        return ""
+
+    def ran(self, args: dict[str, Any], result: dict[str, Any]) -> None:
+        """A shell command: its result is its own proof, but the inspector must know that it happened."""
+        command = str(args.get("command", "")).strip()
+        if result.get("status") in {"ok", "running"}:
+            self._commands.add(command)
+        opened = ", ".join(w["title"] for w in result.get("windows") or [])
+        line = f"{len(self.actions) + 1}. shell_run({command[:220]}) -> {result.get('status')}"
+        self.actions.append(line + (f", opened the window '{opened}'" if opened else ""))
+        del self.actions[:-15]
+
+    def acted(self, name: str, args: dict[str, Any], result: dict[str, Any], failed: bool, before: Any) -> None:
+        """Records an action and, when it has no proof, tells the model so inside the tool result."""
+        self._listening = False
+        if name in _NEUTRAL_TOOLS:
+            return
+        if self.before is None:
+            self.before = before
+        if isinstance(result.get("checked_now"), bool):
+            self._switched[self._key(name, args)] = result["checked_now"]
+        proven = not failed and is_proven(result, args)
+        outcome = "failed" if failed else "confirmed by the app" if proven else "no proof"
+        line = f"{len(self.actions) + 1}. {name}({json.dumps(args, ensure_ascii=False)[:220]})"
+        if result.get("label"):
+            line += f" on '{str(result['label'])[:80]}'"
+        if result.get("row"):
+            line += f", row: {str(result['row'])[:120]}"
+        line += f" -> {outcome}"
+        if result.get("window_closed"):
+            line += "; the window it acted on closed right after"
+        if result.get("screen_now_shows"):
+            line += f"; new text on screen: {' / '.join(result['screen_now_shows'])[:420]}"
+        self.actions.append(line)
+        del self.actions[:-15]
+        self.reply = ""  # what it said before acting is not a claim about the result
+        if not failed and not proven:
+            self.pending = True
+            result["next_step"] = _MUST_VERIFY
+
+    def check_failed(self) -> None:
+        self.failed_checks += 1
+
+    def verified(self) -> None:
+        self.pending = False
+        self.corrections = 0
+
+
+_ANNOUNCES_RE = re.compile(
+    r"(?:^|[.!:;,]\s*|\b(?:ora|adesso|subito|ok|bene)\s+)(?:"
+    r"(?:mi sposto|scorro|scrollo|scendo|salgo|risalgo|torno|vado|apro|chiudo|clicco|premo|cerco|scrivo|inserisco|compilo|"
+    r"seleziono|eseguo|avvio|lancio|creo|salvo|elimino|sposto|copio|incollo|modifico|aggiungo|registro|confermo|annullo|"
+    r"imposto|ingrandisco|zoomo|controllo|verifico|leggo|provo|riprovo|procedo|continuo|proseguo)\b"
+    r"|(?:i'll|i will|i'm going to|let me|scrolling|opening|closing|clicking|searching|typing|going|trying)\b)",
+    re.IGNORECASE,
+)
+
+
+def announces_action(text: str) -> bool:
+    """"I'm scrolling down." is a promise: when nothing followed it, the user is left waiting for something never done."""
+    return "?" not in text and bool(_ANNOUNCES_RE.search(text.strip().replace("\u2019", "'")))
+
+
+def promise_message(language: str, said: str) -> str:
+    said = said.strip()[-200:]
+    if language == "it":
+        return (
+            f"[CONTROLLO AUTOMATICO, non parla l'utente] Hai detto «{said}» ma non hai usato nessuno strumento, quindi non è "
+            "successo nulla. Fallo adesso, senza annunciarlo di nuovo, poi di' l'esito in poche parole."
+        )
+    return (
+        f"[AUTOMATIC CHECK, this is not the user] You said \"{said}\" but used no tool, so nothing happened. Do it now "
+        "without announcing it again, then give the outcome in a few words."
+    )
+
+
+def restart_message(language: str, request: str) -> str:
+    if language == "it":
+        return (
+            "[MESSAGGIO DI SISTEMA, non parla l'utente] La connessione è ripartita da zero e la conversazione precedente non è più "
+            f"disponibile. Ultima richiesta dell'utente: «{request}». Non eseguire nulla: di' in una frase che la connessione si era "
+            "interrotta e chiedi se deve completare quella richiesta."
+        )
+    return (
+        "[SYSTEM MESSAGE, this is not the user] The connection restarted from scratch and the previous conversation is gone. "
+        f"The user's last request: \"{request}\". Do nothing: say in one sentence that the connection had dropped and ask whether "
+        "to complete that request."
+    )
+
+
+def halt_message(language: str) -> str:
+    """Sent as a new turn, which interrupts a model that keeps repeating refused calls."""
+    if language == "it":
+        return (
+            "[CONTROLLO AUTOMATICO, non parla l'utente] Stai ripetendo comandi già rifiutati. Non usare altri strumenti: di' "
+            "in una o due frasi che cosa risulta fatto e che cosa no, poi aspetta l'utente."
+        )
+    return (
+        "[AUTOMATIC CHECK, this is not the user] You keep repeating refused calls. Use no more tools: say in one or two "
+        "sentences what is done and what is not, then wait for the user."
+    )
+
+
+def correction_message(language: str, request: str, check: dict[str, Any], last_chance: bool) -> str:
+    state = check.get("actual_state") or "?"
+    issue = check.get("issue") or "?"
+    hint = check.get("suggested_next_step") or ""
+    if language == "it":
+        text = (
+            f"[CONTROLLO AUTOMATICO, non parla l'utente] La richiesta «{request}» NON risulta eseguita correttamente.\n"
+            f"Stato reale: {state}\nProblema: {issue}\n"
+        )
+        if last_chance:
+            return text + "Hai già provato a correggere. Fermati e di' all'utente in una frase che cosa non è riuscito e perché."
+        return text + (
+            "Se è stato il programma a rifiutare l'operazione, non c'è nulla da correggere: riferisci il rifiuto e fermati, senza "
+            "modificare altri dati per aggirarlo. Altrimenti:\n"
+            f"Suggerimento: {hint}\nCorreggi adesso con gli strumenti, senza chiedere conferma e partendo dallo stato reale. "
+            "Prima rileggi lo schermo: il controllo può sbagliare, e se la richiesta risulta già eseguita non rifare nulla. "
+            "Non eliminare né confermare altro rispetto a ciò che l'utente ha nominato. "
+            "Poi verifica e di' in una frase che cosa non andava e com'è ora."
+        )
+    text = (
+        f"[AUTOMATIC CHECK, this is not the user] The request \"{request}\" is NOT correctly done.\n"
+        f"Actual state: {state}\nProblem: {issue}\n"
+    )
+    if last_chance:
+        return text + "You already tried to fix it. Stop and tell the user in one sentence what did not work and why."
+    return text + (
+        "If the program itself refused the operation there is nothing to fix: report the refusal and stop, without changing "
+        "other data to get around it. Otherwise:\n"
+        f"Hint: {hint}\nFix it now with the tools, without asking, starting from the actual state. "
+        "First read the screen again: the check can be wrong, and if the request is already done do not repeat anything. "
+        "Never delete or confirm anything other than what the user named. "
+        "Then verify and say in one sentence what was wrong and how it is now."
+    )

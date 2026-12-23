@@ -1,269 +1,164 @@
+"""Web DOM automation through the Chrome extension or, as a fallback, the DevTools protocol (CDP).
+
+Both transports run the same engine: extension/page_agent.js.
+"""
+
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 import httpx
 import websockets
 
+from backend.config import PROJECT_ROOT
+from backend.tools import win32
 from backend.tools.extension_bridge import extension_bridge
 
 DEFAULT_CDP_PORT = 9222
+CONSOLE_URL_HINTS = ("127.0.0.1:8765", "localhost:8765")
 
-_INSPECT_DOM_JS = r"""
-(() => {
-  const filterText = __FILTER__;
-  const maxItems = __MAX__;
-  const selector = [
-    'a[href]', 'button', 'input:not([type="hidden"])', 'textarea', 'select',
-    '[role="button"]', '[role="link"]', '[role="textbox"]', '[role="searchbox"]',
-    '[role="combobox"]', '[role="tab"]', '[role="menuitem"]', '[contenteditable="true"]'
-  ].join(',');
+_AGENT_JS = (PROJECT_ROOT / "extension" / "page_agent.js").read_text(encoding="utf-8")
 
-  const nodes = Array.from(document.querySelectorAll(selector));
-  const out = [];
-  let idx = 0;
+# Labels and document ids from the last listing: labels feed the safety check ("click 12" on a Delete
+# button must still ask), document ids let the page refuse ids that belong to a previous page.
+_LABELS: dict[str, str] = {}
+_CAPTIONS: dict[str, tuple[str, str]] = {}
+_DOCS: dict[str, str] = {}
+_closed_until: dict[int, float] = {}
 
-  for (const el of nodes) {
-    if (out.length >= maxItems) break;
-    const rect = el.getBoundingClientRect();
-    const style = window.getComputedStyle(el);
-    if (rect.width < 4 || rect.height < 4 || style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') {
-      continue;
-    }
-    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
-      continue;
-    }
 
-    let label = (
-      el.getAttribute('aria-label') ||
-      el.getAttribute('placeholder') ||
-      el.getAttribute('title') ||
-      el.getAttribute('name') ||
-      ''
-    ).trim();
+def label_for(target: str | int) -> str | None:
+    """Caption behind a numeric id, or None when the id was never listed."""
+    return _LABELS.get(str(target).strip())
 
-    if (!label && el.id) {
-      const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (lbl) label = (lbl.innerText || '').trim();
-    }
-    if (!label) {
-      label = (el.innerText || el.textContent || el.value || '').replace(/\s+/g, ' ').trim();
-    }
-    label = label.slice(0, 100);
 
-    if (filterText && !label.toLowerCase().includes(filterText) && !(el.id || '').toLowerCase().includes(filterText)) {
-      continue;
-    }
+def caption_for(target: str | int) -> str:
+    """Caption for the user: with the text of its row, because twins such as 'Delete' look the same."""
+    label, context = _CAPTIONS.get(str(target).strip(), ("", ""))
+    return f"{label} ({context})" if label and context and context != label else label
 
-    idx += 1;
-    el.setAttribute('data-lg-id', String(idx));
-    out.push({
-      id: idx,
-      tag: el.tagName.toLowerCase(),
-      type: (el.getAttribute('type') || el.getAttribute('role') || '').toLowerCase(),
-      label,
-      value: (typeof el.value === 'string' ? el.value : '').slice(0, 80),
-      disabled: Boolean(el.disabled),
-    });
-  }
-  return {
-    url: location.href,
-    title: document.title,
-    count: out.length,
-    elements: out,
-  };
-})()
-"""
 
-_CLICK_DOM_JS = r"""
-(() => {
-  const target = __TARGET__;
-  let el = null;
-  if (typeof target === 'number' || /^\d+$/.test(String(target))) {
-    el = document.querySelector(`[data-lg-id="${String(target)}"]`);
-  }
-  if (!el) {
-    const q = String(target).trim().toLowerCase();
-    const candidates = Array.from(document.querySelectorAll(
-      'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="textbox"], [role="searchbox"], [role="tab"], [contenteditable="true"]'
-    ));
-    let best = null;
-    let bestScore = 0;
-    for (const c of candidates) {
-      const r = c.getBoundingClientRect();
-      if (r.width < 4 || r.height < 4) continue;
-      const lbl = (
-        c.getAttribute('aria-label') || c.getAttribute('placeholder') ||
-        c.getAttribute('title') || c.getAttribute('name') || c.innerText || c.textContent || ''
-      ).replace(/\s+/g, ' ').trim().toLowerCase();
-      let score = 0;
-      if (lbl === q) score = 100;
-      else if (lbl.startsWith(q)) score = 70;
-      else if (lbl.includes(q)) score = 45;
-      if (score > bestScore) { bestScore = score; best = c; }
-    }
-    el = best;
-  }
-  if (!el) {
-    return { status: 'not_found', target: String(target), url: location.href };
-  }
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  el.focus();
-  el.click();
-  return {
-    status: 'ok',
-    tag: el.tagName.toLowerCase(),
-    label: (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 100),
-    url: location.href,
-    title: document.title,
-  };
-})()
-"""
+def _remember(result: dict[str, Any]) -> dict[str, Any]:
+    docs = result.pop("docs", None)
+    doc = result.pop("doc", None)
+    if isinstance(result.get("elements"), list):
+        _LABELS.clear()
+        _CAPTIONS.clear()
+        _DOCS.clear()
+        _DOCS.update({str(k): str(v) for k, v in (docs or {"0": doc}).items() if v})
+    for el in [*(result.get("elements") or []), *(result.get("candidates") or [])]:
+        _LABELS[str(el["id"])] = " ".join(str(el.get(k) or "") for k in ("label", "type")).strip()
+        _CAPTIONS[str(el["id"])] = (str(el.get("label") or ""), str(el.get("context") or ""))
+    return result
 
-_FILL_DOM_JS = r"""
-(() => {
-  const target = __TARGET__;
-  const val = __VALUE__;
-  const pressEnter = __ENTER__;
 
-  let el = null;
-  if (typeof target === 'number' || /^\d+$/.test(String(target))) {
-    el = document.querySelector(`[data-lg-id="${String(target)}"]`);
-  }
-  if (!el) {
-    const q = String(target).trim().toLowerCase();
-    const candidates = Array.from(document.querySelectorAll(
-      'input:not([type="hidden"]), textarea, select, [role="textbox"], [role="searchbox"], [contenteditable="true"]'
-    ));
-    let best = null;
-    let bestScore = 0;
-    for (const c of candidates) {
-      const r = c.getBoundingClientRect();
-      if (r.width < 4 || r.height < 4) continue;
-      let lbl = (c.getAttribute('aria-label') || c.getAttribute('placeholder') || c.getAttribute('name') || '').trim();
-      if (!lbl && c.id) {
-        const l = document.querySelector(`label[for="${CSS.escape(c.id)}"]`);
-        if (l) lbl = (l.innerText || '').trim();
-      }
-      const low = lbl.toLowerCase();
-      let score = 0;
-      if (low === q) score = 100;
-      else if (low.startsWith(q)) score = 70;
-      else if (low.includes(q)) score = 45;
-      if (score > bestScore) { bestScore = score; best = c; }
-    }
-    el = best;
-  }
-
-  if (!el) {
-    return { status: 'not_found', target: String(target), url: location.href };
-  }
-
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  el.focus();
-
-  if (el.isContentEditable) {
-    el.textContent = val;
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: val }));
-  } else if (el.tagName.toLowerCase() === 'select') {
-    el.value = val;
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-  } else {
-    const proto = el.tagName.toLowerCase() === 'textarea'
-      ? window.HTMLTextAreaElement.prototype
-      : window.HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-    if (setter) setter.call(el, val);
-    else el.value = val;
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-
-  if (pressEnter) {
-    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-    el.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-    if (el.form && typeof el.form.requestSubmit === 'function') {
-      try { el.form.requestSubmit(); } catch (_) {}
-    }
-  }
-
-  const readBack = el.isContentEditable ? (el.textContent || '') : (el.value || '');
-  return {
-    status: 'ok',
-    tag: el.tagName.toLowerCase(),
-    verified_value: readBack.slice(0, 120),
-    matched: readBack === val,
-    url: location.href,
-  };
-})()
-"""
+async def _port_open(port: int) -> bool:
+    """Windows retries refused localhost connections for ~2 s: probe quickly and remember a closed port."""
+    if time.monotonic() < _closed_until.get(port, 0.0):
+        return False
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), timeout=0.25)
+        writer.close()
+        return True
+    except (OSError, asyncio.TimeoutError):
+        _closed_until[port] = time.monotonic() + 3.0
+        return False
 
 
 async def _get_active_page_ws(port: int = DEFAULT_CDP_PORT) -> tuple[str | None, dict[str, Any]]:
-    url = f"http://127.0.0.1:{port}/json/list"
+    unavailable = {
+        "status": "cdp_unavailable",
+        "port": port,
+        "message": (
+            f"No browser bridge: the LiveGravity Chrome extension is not connected and remote debugging is off on port {port}. "
+            "Use browser_navigate plus desktop_* tools, or ask the user to load the extension or click 'Chrome CDP'."
+        ),
+    }
+    if not await _port_open(port):
+        return None, unavailable
     try:
-        async with httpx.AsyncClient(timeout=1.5) as client:
-            resp = await client.get(url)
+        async with httpx.AsyncClient(timeout=1.5, trust_env=False, verify=False) as client:
+            resp = await client.get(f"http://127.0.0.1:{port}/json/list")
             resp.raise_for_status()
             pages = resp.json()
     except Exception as exc:
-        return None, {
-            "status": "cdp_unavailable",
-            "port": port,
-            "message": (
-                f"Chrome/Edge remote debugging is not active on port {port} ({exc}). "
-                "Click 'Launch Chrome CDP' in LiveGravity or start Chrome with --remote-debugging-port=9222."
-            ),
-        }
+        return None, {**unavailable, "detail": str(exc)}
 
-    # Pick first regular non-LiveGravity web page tab if available
-    candidates = [
-        p for p in pages
-        if p.get("type") == "page"
-        and p.get("webSocketDebuggerUrl")
-        and not str(p.get("url", "")).startswith("devtools://")
-    ]
-    non_lg = [p for p in candidates if "127.0.0.1:8765" not in str(p.get("url", "")) and "localhost:8765" not in str(p.get("url", ""))]
-    chosen = (non_lg or candidates or [None])[0]
-    if not chosen:
-        return None, {"status": "no_page", "message": "No inspectable browser tab found on CDP."}
-    return str(chosen["webSocketDebuggerUrl"]), chosen
+    # Chrome lists the most recently used tab first
+    for page in pages:
+        url = str(page.get("url", ""))
+        if (
+            page.get("type") == "page"
+            and page.get("webSocketDebuggerUrl")
+            and not url.startswith(("devtools://", "chrome-extension://"))
+            and not any(hint in url for hint in CONSOLE_URL_HINTS)
+        ):
+            return str(page["webSocketDebuggerUrl"]), page
+    return None, {"status": "no_page", "message": "No inspectable browser tab found on CDP."}
 
 
-async def _cdp_eval(js_expr: str, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
+class _CdpPage:
+    """One short-lived DevTools connection, so a click can resolve, press and verify without reconnecting."""
+
+    def __init__(self, ws: Any) -> None:
+        self._ws = ws
+        self._next_id = 0
+
+    async def call(self, method: str, timeout: float = 8.0, **params: Any) -> dict[str, Any]:
+        self._next_id += 1
+        msg_id = self._next_id
+        await self._ws.send(json.dumps({"id": msg_id, "method": method, "params": params}))
+        async with asyncio.timeout(timeout):
+            while True:
+                msg = json.loads(await self._ws.recv())
+                if msg.get("id") == msg_id:
+                    if "error" in msg:
+                        raise RuntimeError(str(msg["error"].get("message", msg["error"])))
+                    return msg.get("result", {})
+
+    async def evaluate(self, expression: str) -> Any:
+        res = await self.call("Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in res:
+            details = res["exceptionDetails"]
+            raise RuntimeError(str(details.get("exception", {}).get("description") or details.get("text")))
+        return res.get("result", {}).get("value")
+
+    async def agent(self, method: str, *args: Any) -> dict[str, Any]:
+        params = ", ".join(json.dumps(a) for a in args)
+        value = await self.evaluate(f"{_AGENT_JS}\n__lgAgent.{method}({params})")
+        return value if isinstance(value, dict) else {"status": "error", "error": "No script result"}
+
+
+async def _on_page(port: int, action: Any) -> dict[str, Any]:
     ws_url, info = await _get_active_page_ws(port)
     if not ws_url:
         return info
+    try:
+        async with websockets.connect(ws_url, max_size=8 * 1024 * 1024, proxy=None, compression=None) as ws:
+            return await action(_CdpPage(ws))
+    except (RuntimeError, OSError, asyncio.TimeoutError, websockets.WebSocketException) as exc:
+        return {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
 
-    async with websockets.connect(ws_url, max_size=4 * 1024 * 1024) as ws:
-        await ws.send(
-            json.dumps(
-                {
-                    "id": 1,
-                    "method": "Runtime.evaluate",
-                    "params": {"expression": js_expr, "returnByValue": True, "awaitPromise": True},
-                }
-            )
-        )
-        while True:
-            raw = await ws.recv()
-            msg = json.loads(raw)
-            if msg.get("id") == 1:
-                if "error" in msg:
-                    return {"status": "error", "error": str(msg["error"])}
-                res = msg.get("result", {}).get("result", {})
-                if res.get("subtype") == "error":
-                    return {"status": "error", "error": str(res.get("description", "JS evaluation error"))}
-                val = res.get("value")
-                if isinstance(val, dict):
-                    return val
-                return {"status": "ok", "value": val}
+
+async def _wait_loaded(page: _CdpPage, timeout: float = 8.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    state: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        await asyncio.sleep(0.1)
+        try:
+            state = await page.evaluate("({ready: document.readyState, url: location.href, title: document.title})") or {}
+        except RuntimeError:
+            continue  # the old document is being torn down
+        if state.get("ready") == "complete":
+            break
+    return {"url": state.get("url", ""), "title": state.get("title", ""), "loaded": state.get("ready") == "complete"}
 
 
 async def cdp_status(port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
@@ -276,64 +171,125 @@ async def cdp_status(port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
     }
 
 
-async def dom_list_elements(filter_text: str = "", max_elements: int = 50, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
+async def controls_window(title: str, port: int = DEFAULT_CDP_PORT) -> bool:
+    """True when the page shown in that browser window can be driven with the dom_* tools."""
     if extension_bridge.is_connected():
-        return await extension_bridge.call(
-            "dom_list_elements",
-            {"filter_text": filter_text, "max_elements": max_elements},
-        )
-    expr = (
-        _INSPECT_DOM_JS
-        .replace("__FILTER__", json.dumps((filter_text or "").strip().lower()))
-        .replace("__MAX__", str(max(1, min(100, int(max_elements)))))
-    )
-    return await _cdp_eval(expr, port=port)
+        tabs = (await extension_bridge.call("dom_list_tabs", timeout=2.0)).get("tabs") or []
+        shown = [str(t.get("title") or "") for t in tabs if t.get("active")]
+    else:
+        status = await cdp_status(port)
+        shown = [status["active_tab_title"]] if status["available"] else []
+    return any(name and title.startswith(name[:60]) for name in shown)
+
+
+async def dom_list_elements(filter_text: str = "", max_elements: int = 50, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
+    limit = max(1, min(100, int(max_elements or 50)))
+    if extension_bridge.is_connected():
+        res = await extension_bridge.call("dom_list_elements", {"filter_text": filter_text or "", "max_elements": limit})
+    else:
+        res = await _on_page(port, lambda page: page.agent("list", filter_text or "", limit, True))
+    return _remember(res)
+
+
+def _raise_browser_window(title: str) -> None:
+    for win in win32.app_windows():
+        if win["title"].startswith(title[:60]) and win32.is_browser_hwnd(win["hwnd"]) and not win32.is_console_window(win["hwnd"]):
+            win32.force_foreground(win["hwnd"])
+            return
+
+
+async def _show_page(page: _CdpPage) -> bool:
+    """Chrome freezes a page that is entirely covered: mouse input then arrives seconds late or gets lost."""
+    if await page.evaluate("document.visibilityState") == "visible":
+        return True
+    await page.call("Page.bringToFront")
+    title = await page.evaluate("document.title")
+    if title:
+        await asyncio.to_thread(_raise_browser_window, str(title))
+    for _ in range(20):
+        if await page.evaluate("document.visibilityState") == "visible":
+            return True
+        await asyncio.sleep(0.05)
+    return False
 
 
 async def dom_click(target: str | int, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
     if extension_bridge.is_connected():
-        return await extension_bridge.call("dom_click", {"target": target})
-    expr = _CLICK_DOM_JS.replace("__TARGET__", json.dumps(target))
-    return await _cdp_eval(expr, port=port)
+        return _remember(await extension_bridge.call("dom_click", {"target": target, "docs": _DOCS}, timeout=12.0))
+
+    async def _click(page: _CdpPage) -> dict[str, Any]:
+        if not await _show_page(page):
+            return await page.agent("click", target, _DOCS.get("0", ""))  # scripted click: needs no visible page
+        ready = await page.agent("prepare", target, "click", _DOCS.get("0", ""), True)
+        x, y = ready.pop("x", None), ready.pop("y", None)
+        ready.pop("local", None)
+        if ready.get("status") != "ok":
+            return ready
+        if ready.get("covered_by"):
+            ready.update(
+                status="covered",
+                message=f"Not clicked: \"{ready['covered_by']}\" is on top of it. Close that overlay first.",
+            )
+            return ready
+        # Real browser input (isTrusted): works on sites that ignore scripted events.
+        mouse = {"x": x, "y": y, "button": "left", "clickCount": 1}
+        await page.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        await page.call("Input.dispatchMouseEvent", type="mousePressed", **mouse)
+        await page.call("Input.dispatchMouseEvent", type="mouseReleased", **mouse)
+        before = ready.get("url")
+        try:
+            shown = await page.evaluate(f"{_AGENT_JS}\n__lgAgent.news(true)")
+        except RuntimeError:
+            shown = None  # the click opened another page
+        if shown:
+            ready["screen_now_shows"] = shown
+        if ready.pop("checked", None) is not None:  # that was the state before the click
+            ready["checked_now"] = await page.evaluate(f"__lgAgent.checkedNow({json.dumps(ready['id'])})")
+        ready.update(await _wait_loaded(page))
+        ready["navigated"] = ready.get("url") != before
+        return ready
+
+    return _remember(await _on_page(port, _click))
 
 
 async def dom_fill(target: str | int, value: str, press_enter: bool = False, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
     if extension_bridge.is_connected():
-        return await extension_bridge.call(
+        res = await extension_bridge.call(
             "dom_fill",
-            {"target": target, "value": value, "press_enter": press_enter},
+            {"target": target, "value": str(value), "press_enter": press_enter, "docs": _DOCS},
+            timeout=12.0,
         )
-    expr = (
-        _FILL_DOM_JS
-        .replace("__TARGET__", json.dumps(target))
-        .replace("__VALUE__", json.dumps(str(value)))
-        .replace("__ENTER__", "true" if press_enter else "false")
-    )
-    return await _cdp_eval(expr, port=port)
+        return _remember(res)
+
+    async def _fill(page: _CdpPage) -> dict[str, Any]:
+        res = await page.agent("fill", target, str(value), False, _DOCS.get("0", ""), True)
+        if press_enter and res.get("status") == "ok":
+            key = {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}
+            await page.call("Input.dispatchKeyEvent", type="keyDown", text="\r", **key)
+            await page.call("Input.dispatchKeyEvent", type="keyUp", **key)
+            await asyncio.sleep(0.1)
+            res.update(await _wait_loaded(page))
+        return res
+
+    return _remember(await _on_page(port, _fill))
 
 
 async def dom_navigate(url: str, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
-    if extension_bridge.is_connected():
-        return await extension_bridge.call("dom_navigate", {"url": url})
     clean = (url or "").strip()
     if not clean:
         raise ValueError("url must not be empty.")
-    if not (clean.lower().startswith("http://") or clean.lower().startswith("https://")):
+    if not clean.lower().startswith(("http://", "https://")):
         clean = "https://" + clean
+    if extension_bridge.is_connected():
+        return await extension_bridge.call("dom_navigate", {"url": clean}, timeout=14.0)
 
-    ws_url, info = await _get_active_page_ws(port)
-    if not ws_url:
-        return info
+    async def _navigate(page: _CdpPage) -> dict[str, Any]:
+        res = await page.call("Page.navigate", url=clean)
+        if res.get("errorText"):
+            return {"status": "error", "error": res["errorText"], "url": clean}
+        return {"status": "ok", "method": "cdp_page_navigate", **await _wait_loaded(page)}
 
-    async with websockets.connect(ws_url) as ws:
-        await ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": clean}}))
-        while True:
-            msg = json.loads(await ws.recv())
-            if msg.get("id") == 1:
-                if "error" in msg:
-                    return {"status": "error", "error": str(msg["error"])}
-                return {"status": "ok", "method": "cdp_page_navigate", "url": clean}
-
+    return await _on_page(port, _navigate)
 
 async def dom_list_tabs() -> dict[str, Any]:
     if not extension_bridge.is_connected():

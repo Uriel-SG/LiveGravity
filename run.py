@@ -4,6 +4,10 @@ import uvicorn
 
 from backend.config import load_settings
 
+# A connection reset by the browser is never counted as closed by asyncio on Windows (Python 3.12+): without a limit
+# Ctrl+C would wait for it forever.
+SHUTDOWN_SECONDS = 3
+
 
 def main() -> None:
     settings = load_settings()
@@ -15,7 +19,13 @@ def main() -> None:
     print(f"  Safety:  {settings.safety_mode.upper()}")
     print(f"  API Key: {'CONFIGURED' if settings.gemini_api_key else 'MISSING (.env or Settings modal)'}")
     print("=" * 56)
-    uvicorn.run("backend.main:app", host=settings.host, port=settings.port, reload=False)
+    uvicorn.run(
+        "backend.main:app",
+        host=settings.host,
+        port=settings.port,
+        reload=False,
+        timeout_graceful_shutdown=SHUTDOWN_SECONDS,
+    )
 
 
 if __name__ == "__main__":

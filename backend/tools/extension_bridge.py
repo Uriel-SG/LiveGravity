@@ -47,12 +47,13 @@ class ChromeExtensionBridge:
         except Exception:
             pass
         finally:
+            # A late close of a replaced socket must not fail the calls running on the new one.
             if self._ws is websocket:
                 self._ws = None
-            for req_id, fut in list(self._pending.items()):
-                if not fut.done():
-                    fut.set_result({"status": "error", "error": "Chrome extension disconnected."})
-                self._pending.pop(req_id, None)
+                for fut in list(self._pending.values()):
+                    if not fut.done():
+                        fut.set_result({"status": "error", "error": "Chrome extension disconnected."})
+                self._pending.clear()
 
     async def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = 5.0) -> dict[str, Any]:
         ws = self._ws

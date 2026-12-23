@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LiveGravity</title>
+  <title>LiveGravity Console</title>
   <meta name="theme-color" content="#1a73e8" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/static/favicon.png" />
@@ -35,26 +35,31 @@
       </div>
 
       <div class="topbar-right">
-        <div class="seg-group" data-i18n-title="safety_mode_tip" title="Action safety mode">
-          <button id="safetyConfirmBtn" class="seg-btn" type="button" data-i18n="safety_confirm">Confirm</button>
-          <button id="safetySmartBtn" class="seg-btn active" type="button" data-i18n="safety_smart">Smart</button>
-          <button id="safetyAutoBtn" class="seg-btn" type="button" data-i18n="safety_auto">Auto</button>
-        </div>
+        <select id="safetySelect" class="select-top" data-i18n-title="safety_mode_tip" title="Action safety mode">
+          <option value="confirm" data-i18n="safety_confirm">Confirm</option>
+          <option value="smart" data-i18n="safety_smart" selected>Smart</option>
+          <option value="auto" data-i18n="safety_auto">Auto</option>
+        </select>
 
         <div class="seg-group" data-i18n-title="lang_tip" title="Interface & voice language">
           <button class="seg-btn lang-btn active" data-lang-target="en" type="button">EN</button>
           <button class="seg-btn lang-btn" data-lang-target="it" type="button">IT</button>
         </div>
 
-        <div class="seg-group" data-i18n-title="theme_tip" title="Interface theme">
-          <button class="seg-btn theme-btn active" data-theme-target="system" type="button" data-i18n="theme_system">System</button>
-          <button class="seg-btn theme-btn" data-theme-target="light" type="button" data-i18n="theme_light">Light</button>
-          <button class="seg-btn theme-btn" data-theme-target="dark" type="button" data-i18n="theme_dark">Dark</button>
-        </div>
+        <select id="themeSelect" class="select-top" data-i18n-title="theme_tip" title="Interface theme">
+          <option value="system" data-i18n="theme_system" selected>System</option>
+          <option value="light" data-i18n="theme_light">Light</option>
+          <option value="dark" data-i18n="theme_dark">Dark</option>
+        </select>
 
         <button id="installAppBtn" class="btn btn-xs" type="button" style="display:none;" data-i18n="install_app">Install App</button>
         <button id="openSkillsBtn" class="btn btn-xs" type="button" data-i18n="skills_btn">Skills</button>
-        <button id="openSettingsBtn" class="btn btn-xs" type="button" data-i18n="settings">Settings</button>
+        <button id="openSettingsBtn" class="btn btn-xs btn-icon" type="button" data-i18n-title="settings" title="Settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.9-1.08l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.08-2.9l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.2V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.9 1.08l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.8 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
         <button id="endSessionBtn" class="btn btn-xs" type="button" disabled data-i18n="end_session" data-i18n-title="end_session_tip" title="Disconnect Live, stop screen share and mic">End Session</button>
         <button id="emergencyStopBtn" class="btn btn-xs btn-danger" type="button" data-i18n="emergency_stop" data-i18n-title="emergency_stop_tip" title="Immediately abort running actions or agy tasks (Shift+Esc)">Emergency Stop</button>
       </div>

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestionale di prova</title>
+<style>
+  :root { --blu: #1f4b6e; --bordo: #b9c4cd; --sfondo: #eef2f5; --rosso: #a32020; --verde: #1d6b38; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px "Segoe UI", system-ui, sans-serif; background: var(--sfondo); color: #1c2730; }
+  header { background: var(--blu); color: #fff; padding: 10px 18px; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  header b { font-size: 16px; }
+  header small { opacity: .8; }
+  nav { display: flex; gap: 4px; }
+  nav button { background: transparent; color: #fff; border: 1px solid transparent; padding: 6px 14px; }
+  nav button[aria-current] { background: #fff; color: var(--blu); font-weight: 600; }
+  main { max-width: 1180px; margin: 16px auto; padding: 0 16px; display: grid; gap: 14px; }
+  section { background: #fff; border: 1px solid var(--bordo); padding: 14px; }
+  h2 { margin: 0 0 10px; font-size: 16px; }
+  button { font: inherit; border: 1px solid var(--bordo); background: #f7f9fa; padding: 6px 12px; border-radius: 3px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--blu); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primo { background: var(--blu); border-color: var(--blu); color: #fff; }
+  button.rischio { color: var(--rosso); }
+  .riga { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-bottom: 10px; }
+  label { display: grid; gap: 3px; font-size: 13px; }
+  label.spunta { display: flex; align-items: center; gap: 6px; padding-bottom: 7px; }
+  input:not([type=checkbox]), select { font: inherit; padding: 6px 8px; border: 1px solid var(--bordo); border-radius: 3px; min-width: 130px; background: #fff; }
+  input[readonly] { background: #eceff1; }
+  .largo { min-width: 300px; }
+  .tabella { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #dde3e8; white-space: nowrap; }
+  th { background: #e3eaf0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  td button { padding: 3px 9px; }
+  tr.scelta td { background: #fff6d6; }
+  #messaggio { padding: 9px 12px; border: 1px solid; background: #fff; }
+  #messaggio.ok { color: var(--verde); } #messaggio.no { color: var(--rosso); font-weight: 600; }
+  #messaggio:empty { display: none; }
+  dialog { border: 1px solid var(--blu); padding: 18px; max-width: 420px; }
+  dialog::backdrop { background: #0006; }
+  iframe { width: 100%; height: 620px; border: 0; }
+</style>
+</head>
+<body>
+<header><b>Gestionale di prova</b><nav id="menu"></nav><small>Dati inventati</small></header>
+<main><div id="messaggio" role="status"></div><div id="vista"></div></main>
+<dialog id="domanda"><p id="testoDomanda"></p><div class="riga"><button id="si" class="primo">Sì</button><button id="no">No</button></div></dialog>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const euro = (n) => Number(n || 0).toFixed(2).replace(".", ",");
+const soloMovimenti = location.hash === "#riquadro-movimenti"; // la scheda Movimenti vive in un riquadro interno, come in molti ERP
+let nuovo = false;
+let bozza = null;
+
+function crea(tag, attributi = {}, ...figli) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attributi)) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== "list") el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...figli);
+  return el;
+}
+const bottone = (testo, azione, classe = "") => crea("button", { type: "button", className: classe, onclick: azione }, testo);
+const campo = (testo, id, extra = {}) => crea("label", {}, testo, crea("input", { id, autocomplete: "off", ...extra }));
+
+function avviso(testo, ok = true) { $("messaggio").textContent = testo; $("messaggio").className = ok ? "ok" : "no"; }
+
+async function chiama(url, metodo = "GET", dati) {
+  const r = await fetch(url, { method: metodo, headers: { "Content-Type": "application/json" }, body: dati && JSON.stringify(dati) });
+  const esito = await r.json();
+  if (!r.ok) throw new Error(esito.errore || "Operazione non riuscita.");
+  return esito;
+}
+async function prova(azione) {
+  try { const testo = await azione(); if (testo) avviso(testo); } catch (e) { avviso(e.message, false); }
+}
+function chiedi(testo) {
+  $("testoDomanda").textContent = testo;
+  $("domanda").showModal();
+  return new Promise((fine) => {
+    const chiudi = (v) => { $("domanda").close(); fine(v); };
+    $("si").onclick = () => chiudi(true); $("no").onclick = () => chiudi(false); $("domanda").oncancel = () => fine(false);
+  });
+}
+function tabella(colonne, righe, azioni = [], scelta = null) {
+  const testa = crea("tr", {}, ...colonne.map(([t, , n]) => crea("th", { className: n ? "n" : "" }, t)), ...(azioni.length ? [crea("th", {}, "Azioni")] : []));
+  const corpo = righe.map((r) => crea("tr", { className: scelta && scelta(r) ? "scelta" : "" },
+    ...colonne.map(([, c, n]) => crea("td", { className: n ? "n" : "" }, String(typeof c === "function" ? c(r) : r[c]))),
+    ...(azioni.length ? [crea("td", {}, ...azioni.flatMap(([t, f, k]) => [bottone(t, () => f(r), k || ""), " "]))] : [])));
+  return crea("div", { className: "tabella" }, crea("table", {}, crea("thead", {}, testa), crea("tbody", {}, ...corpo)));
+}
+function ricerca(nome, disegna) {
+  const casella = crea("input", { id: "cerca", autocomplete: "off", onkeydown: (e) => { if (e.key === "Enter") vai(); } });
+  const vai = () => prova(async () => disegna(await chiama(`/api/${nome}?cerca=${encodeURIComponent(casella.value)}`)));
+  return crea("div", { className: "riga" }, crea("label", {}, "Cerca", casella), bottone("Cerca", vai));
+}
+
+// Articoli e clienti hanno la stessa struttura: elenco, scheda, elimina
+const ANAGRAFICHE = {
+  articoli: {
+    titolo: "Articoli", uno: "articolo",
+    colonne: [["Codice", "codice"], ["Descrizione", "descrizione"], ["Prezzo", (r) => euro(r.prezzo), 1], ["Giacenza", "giacenza", 1], ["Scaffale", "scaffale"]],
+    campi: [["Codice", "codice"], ["Descrizione", "descrizione", "largo"], ["Prezzo", "prezzo"], ["Scaffale", "scaffale"]],
+  },
+  clienti: {
+    titolo: "Clienti", uno: "cliente",
+    colonne: [["Codice", "codice"], ["Ragione sociale", "ragione_sociale"], ["Città", "citta"], ["Telefono", "telefono"]],
+    campi: [["Codice", "codice"], ["Ragione sociale", "ragione_sociale", "largo"], ["Città", "citta"], ["Telefono", "telefono"]],
+  },
+};
+async function anagrafica(nome) {
+  const a = ANAGRAFICHE[nome];
+  const lista = crea("div");
+  const scheda = crea("section");
+  const disegna = (righe) => lista.replaceChildren(tabella(a.colonne, righe, [
+    ["Modifica", (r) => apri(r)],
+    ["Elimina", (r) => prova(async () => {
+      if (!(await chiedi(`Eliminare ${r.codice} ${r.descrizione || r.ragione_sociale}?`))) return "Eliminazione annullata.";
+      const e = await chiama(`/api/${nome}/${r.codice}`, "DELETE"); scheda.replaceChildren(); await aggiorna(); return e.messaggio;
+    }), "rischio"],
+  ]));
+  const aggiorna = async () => disegna(await chiama(`/api/${nome}?cerca=${encodeURIComponent($("cerca").value)}`));
+  const apri = (r) => {
+    nuovo = !r;
+    const codiceFisso = !nuovo || nome === "clienti";
+    scheda.replaceChildren(crea("h2", {}, nuovo ? `Nuovo ${a.uno}` : `Modifica ${a.uno} ${r.codice}`),
+      crea("div", { className: "riga" }, ...a.campi.map(([t, c, k]) => campo(t, c, {
+        className: k || "", readOnly: c === "codice" && codiceFisso, value: r ? (c === "prezzo" ? euro(r[c]) : r[c]) : c === "codice" && codiceFisso ? "(automatico)" : "" }))),
+      crea("div", { className: "riga" }, bottone("Salva", () => prova(async () => {
+        const dati = Object.fromEntries(a.campi.map(([, c]) => [c, $(c).value]));
+        const e = await chiama(`/api/${nome}`, "POST", { ...dati, nuovo }); scheda.replaceChildren(); await aggiorna(); return e.messaggio;
+      }), "primo"), bottone("Chiudi scheda", () => scheda.replaceChildren())));
+    scheda.scrollIntoView({ block: "nearest" });
+  };
+  $("vista").replaceChildren(crea("section", {}, crea("h2", {}, a.titolo), ricerca(nome, disegna), bottone(`Nuovo ${a.uno}`, () => apri(null)), lista), scheda);
+  disegna(await chiama(`/api/${nome}`));
+}
+
+async function movimenti() {
+  if (!soloMovimenti) {
+    $("vista").replaceChildren(crea("iframe", { src: "/#riquadro-movimenti", title: "Movimenti di magazzino" }));
+    return;
+  }
+  const lista = crea("div");
+  const disegna = (righe) => lista.replaceChildren(tabella([["Numero", "numero", 1], ["Data", "data"], ["Articolo", "articolo"], ["Descrizione", "descrizione"], ["Tipo", "tipo"], ["Quantità", "quantita", 1], ["Causale", "causale"]], righe));
+  const tipo = crea("select", { id: "tipo" }, ...["", "Carico", "Scarico"].map((t) => crea("option", { value: t }, t || "Scegliere...")));
+  $("vista").replaceChildren(crea("section", {}, crea("h2", {}, "Nuovo movimento"),
+    crea("div", { className: "riga" }, crea("label", {}, "Tipo", tipo), campo("Articolo", "articolo"), campo("Quantità", "quantita"), campo("Causale", "causale", { className: "largo" }),
+      bottone("Registra", () => prova(async () => {
+        const e = await chiama("/api/movimenti", "POST", Object.fromEntries(["tipo", "articolo", "quantita", "causale"].map((c) => [c, $(c).value])));
+        ["tipo", "articolo", "quantita", "causale"].forEach((c) => { $(c).value = ""; }); disegna(await chiama("/api/movimenti")); return e.messaggio;
+      }), "primo"))), crea("section", {}, crea("h2", {}, "Movimenti di magazzino"), ricerca("movimenti", disegna), lista));
+  disegna(await chiama("/api/movimenti"));
+}
+
+async function ordini() {
+  const lista = crea("div");
+  const scheda = crea("section");
+  const disegna = (righe) => lista.replaceChildren(tabella(
+    [["Numero", "numero"], ["Data", "data"], ["Cliente", "ragione_sociale"], ["Urgente", (r) => (r.urgente ? "Sì" : "No")], ["Totale", (r) => euro(r.totale), 1], ["Stato", "stato"]],
+    righe, [["Apri", (r) => prova(async () => { apri(await chiama(`/api/ordini/${r.numero}`)); })]], (r) => bozza && r.numero === bozza.numero));
+  const aggiorna = async () => disegna(await chiama(`/api/ordini?cerca=${encodeURIComponent($("cerca").value)}`));
+  const raccogli = () => ({ numero: bozza.numero, cliente: $("cliente").value, urgente: $("urgente").checked, note: $("note").value, righe: bozza.righe });
+  const stato = (s, domanda) => prova(async () => {
+    if (bozza.stato === "Bozza") bozza.numero = (await chiama("/api/ordini", "POST", raccogli())).numero;
+    if (!(await chiedi(domanda.replace("#", bozza.numero)))) { apri(await chiama(`/api/ordini/${bozza.numero}`)); await aggiorna(); return "Operazione annullata, l'ordine resta in bozza."; }
+    const e = await chiama(`/api/ordini/${bozza.numero}/${s}`, "POST"); apri(await chiama(`/api/ordini/${bozza.numero}`)); await aggiorna(); return e.messaggio;
+  });
+  const clienti = await chiama("/api/clienti");
+  const apri = (o) => {
+    bozza = o;
+    const fermo = o.stato !== "Bozza";
+    const scelta = crea("select", { id: "cliente", disabled: fermo, className: "largo" }, crea("option", { value: "" }, "Scegliere..."), ...clienti.map((c) => crea("option", { value: c.codice }, `${c.codice} ${c.ragione_sociale}`)));
+    scelta.value = o.cliente || "";
+    const righe = crea("div");
+    const disegnaRighe = () => righe.replaceChildren(tabella([["Articolo", "articolo"], ["Descrizione", "descrizione"], ["Quantità", "quantita", 1], ["Prezzo", (r) => euro(r.prezzo), 1], ["Importo", (r) => euro(r.prezzo * r.quantita), 1]], bozza.righe,
+      fermo ? [] : [["Togli", (r) => { bozza.righe = bozza.righe.filter((x) => x !== r); disegnaRighe(); }, "rischio"]]));
+    scheda.replaceChildren(crea("h2", {}, o.numero ? `Ordine ${o.numero} (${o.stato})` : "Nuovo ordine"),
+      crea("div", { className: "riga" }, crea("label", {}, "Cliente", scelta), campo("Note", "note", { value: o.note || "", className: "largo", disabled: fermo }),
+        crea("label", { className: "spunta" }, crea("input", { type: "checkbox", id: "urgente", checked: Boolean(o.urgente), disabled: fermo }), "Urgente")),
+      ...(fermo ? [] : [crea("div", { className: "riga" }, campo("Articolo", "articolo"), campo("Quantità", "quantita"), bottone("Aggiungi riga", () => prova(async () => {
+        bozza.righe.push(await chiama("/api/riga", "POST", { articolo: $("articolo").value, quantita: $("quantita").value })); $("articolo").value = $("quantita").value = ""; disegnaRighe(); return "Riga aggiunta.";
+      })))]), righe,
+      crea("div", { className: "riga", style: "margin-top:12px" }, ...(fermo ? [] : [bottone("Salva bozza", () => prova(async () => {
+        const e = await chiama("/api/ordini", "POST", raccogli()); apri(await chiama(`/api/ordini/${e.numero}`)); await aggiorna(); return e.messaggio;
+      })), bottone("Conferma ordine", () => stato("Confermato", "Confermare l'ordine #?"), "primo")]),
+      ...(o.numero && o.stato !== "Annullato" ? [bottone("Annulla ordine", () => stato("Annullato", "Annullare l'ordine #?"), "rischio")] : [])));
+    disegnaRighe();
+    scheda.scrollIntoView({ block: "nearest" });
+  };
+  bozza = null;
+  $("vista").replaceChildren(crea("section", {}, crea("h2", {}, "Ordini"), ricerca("ordini", disegna), bottone("Nuovo ordine", () => { apri({ righe: [], stato: "Bozza" }); }), lista), scheda);
+  disegna(await chiama("/api/ordini"));
+}
+
+const VISTE = { Articoli: () => anagrafica("articoli"), Clienti: () => anagrafica("clienti"), Ordini: ordini, Movimenti: movimenti };
+function mostra(nome) {
+  avviso("");
+  document.querySelectorAll("nav button").forEach((b) => (b.textContent === nome ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+  prova(VISTE[nome]);
+}
+if (soloMovimenti) { document.querySelector("header").remove(); prova(movimenti); }
+else { Object.keys(VISTE).forEach((n) => $("menu").append(bottone(n, () => mostra(n)))); mostra("Articoli"); }
+</script>
+</body>
+</html>

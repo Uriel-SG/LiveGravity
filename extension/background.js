@@ -31,7 +31,7 @@ function connect() {
 
   ws.onopen = () => {
     setBadge(true);
-    sendJson({ type: "hello", version: "1.0.0" });
+    sendJson({ type: "hello", version: chrome.runtime.getManifest().version });
   };
 
   ws.onclose = () => {
@@ -83,205 +83,124 @@ function isScriptableUrl(url) {
 }
 
 async function pickTargetTab() {
-  const allTabs = await chrome.tabs.query({});
-  // Prefer active non-LiveGravity http(s) tab in last focused window
-  const activeTabs = allTabs.filter((t) => t.active && isScriptableUrl(t.url) && !isLiveGravityUrl(t.url));
-  if (activeTabs.length > 0) return activeTabs[0];
-  // Otherwise most recently accessed non-LiveGravity http(s) tab
-  const candidates = allTabs
-    .filter((t) => isScriptableUrl(t.url) && !isLiveGravityUrl(t.url))
-    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  const candidates = (await chrome.tabs.query({})).filter((t) => isScriptableUrl(t.url) && !isLiveGravityUrl(t.url));
+  let focusedWindowId = -1;
+  try {
+    focusedWindowId = (await chrome.windows.getLastFocused({ windowTypes: ["normal"] })).id;
+  } catch (_) { /* no normal window */ }
+  // The tab the user is looking at; when that is the LiveGravity console, the one used just before it.
+  const inFocus = (t) => (t.active && t.windowId === focusedWindowId ? 1 : 0);
+  candidates.sort((a, b) => inFocus(b) - inFocus(a) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
   return candidates[0] || null;
 }
 
-// Functions injected into page via chrome.scripting.executeScript
-function pageListElements(filterText, maxItems) {
-  const selector = [
-    'a[href]', 'button', 'input:not([type="hidden"])', 'textarea', 'select',
-    '[role="button"]', '[role="link"]', '[role="textbox"]', '[role="searchbox"]',
-    '[role="combobox"]', '[role="tab"]', '[role="menuitem"]', '[role="listitem"]',
-    '[contenteditable="true"]'
-  ].join(',');
-
-  const nodes = Array.from(document.querySelectorAll(selector));
-  const out = [];
-  let idx = 0;
-
-  for (const el of nodes) {
-    if (out.length >= maxItems) break;
-    const rect = el.getBoundingClientRect();
-    const style = window.getComputedStyle(el);
-    if (rect.width < 4 || rect.height < 4 || style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') {
-      continue;
-    }
-    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
-      continue;
-    }
-
-    let label = (
-      el.getAttribute('aria-label') ||
-      el.getAttribute('placeholder') ||
-      el.getAttribute('title') ||
-      el.getAttribute('name') ||
-      ''
-    ).trim();
-
-    if (!label && el.id) {
-      const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (lbl) label = (lbl.innerText || '').trim();
-    }
-    if (!label) {
-      label = (el.innerText || el.textContent || el.value || '').replace(/\s+/g, ' ').trim();
-    }
-    label = label.slice(0, 100);
-    if (!label && el.tagName.toLowerCase() !== 'input' && el.tagName.toLowerCase() !== 'textarea') {
-      continue;
-    }
-
-    if (filterText && !label.toLowerCase().includes(filterText) && !(el.id || '').toLowerCase().includes(filterText)) {
-      continue;
-    }
-
-    idx += 1;
-    el.setAttribute('data-lg-id', String(idx));
-    out.push({
-      id: idx,
-      tag: el.tagName.toLowerCase(),
-      type: (el.getAttribute('type') || el.getAttribute('role') || '').toLowerCase(),
-      label,
-      value: (typeof el.value === 'string' ? el.value : '').slice(0, 80),
-      disabled: Boolean(el.disabled),
-    });
+async function waitForLoad(tabId, timeoutMs = 9000) {
+  const deadline = Date.now() + timeoutMs;
+  await new Promise((r) => setTimeout(r, 150));
+  while (Date.now() < deadline) {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === "complete") return tab;
+    await new Promise((r) => setTimeout(r, 100));
   }
-  return {
-    status: 'ok',
-    source: 'chrome_extension',
-    url: location.href,
-    title: document.title,
-    count: out.length,
-    elements: out,
-  };
+  return chrome.tabs.get(tabId);
 }
 
-function pageClickElement(target) {
-  let el = null;
-  if (typeof target === 'number' || /^\d+$/.test(String(target))) {
-    el = document.querySelector(`[data-lg-id="${String(target)}"]`);
-  }
-  if (!el) {
-    const q = String(target).trim().toLowerCase();
-    const candidates = Array.from(document.querySelectorAll(
-      'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="link"], [role="textbox"], [role="searchbox"], [role="tab"], [role="listitem"], [contenteditable="true"]'
-    ));
-    let best = null;
-    let bestScore = 0;
-    for (const c of candidates) {
-      const r = c.getBoundingClientRect();
-      const st = window.getComputedStyle(c);
-      if (r.width < 4 || r.height < 4 || st.visibility === 'hidden' || st.display === 'none') continue;
-      const lbl = (
-        c.getAttribute('aria-label') || c.getAttribute('placeholder') ||
-        c.getAttribute('title') || c.getAttribute('name') || c.innerText || c.textContent || ''
-      ).replace(/\s+/g, ' ').trim().toLowerCase();
-      let score = 0;
-      if (lbl === q) score = 100;
-      else if (lbl.startsWith(q)) score = 70;
-      else if (lbl.includes(q)) score = 45;
-      if (score > bestScore) { bestScore = score; best = c; }
-    }
-    el = best;
-  }
-  if (!el) {
-    return { status: 'not_found', source: 'chrome_extension', target: String(target), url: location.href };
-  }
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  el.focus();
-  el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-  el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-  el.click();
-  return {
-    status: 'ok',
-    source: 'chrome_extension',
-    tag: el.tagName.toLowerCase(),
-    label: (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 100),
-    url: location.href,
-    title: document.title,
-  };
+// Runs a page agent function in one frame (or all of them) and returns [{frameId, result}].
+async function runAgent(tabId, method, args, frameId = null) {
+  const target = frameId === null ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
+  await chrome.scripting.executeScript({ target, files: ["page_agent.js"] });
+  return chrome.scripting.executeScript({
+    target,
+    func: (name, params) => globalThis.__lgAgent[name](...params),
+    args: [method, args],
+  });
 }
 
-function pageFillElement(target, val, pressEnter) {
-  let el = null;
-  if (typeof target === 'number' || /^\d+$/.test(String(target))) {
-    el = document.querySelector(`[data-lg-id="${String(target)}"]`);
-  }
-  if (!el) {
-    const q = String(target).trim().toLowerCase();
-    const candidates = Array.from(document.querySelectorAll(
-      'input:not([type="hidden"]), textarea, select, [role="textbox"], [role="searchbox"], [contenteditable="true"]'
-    ));
-    let best = null;
-    let bestScore = 0;
-    for (const c of candidates) {
-      const r = c.getBoundingClientRect();
-      if (r.width < 4 || r.height < 4) continue;
-      let lbl = (c.getAttribute('aria-label') || c.getAttribute('placeholder') || c.getAttribute('name') || '').trim();
-      if (!lbl && c.id) {
-        const l = document.querySelector(`label[for="${CSS.escape(c.id)}"]`);
-        if (l) lbl = (l.innerText || '').trim();
-      }
-      const low = lbl.toLowerCase();
-      let score = 0;
-      if (low === q) score = 100;
-      else if (low.startsWith(q)) score = 70;
-      else if (low.includes(q)) score = 45;
-      if (score > bestScore) { bestScore = score; best = c; }
+// Resolves when the tab starts loading another page: a frozen page never answers the pending script.
+function watchNavigation(tabId) {
+  let stop;
+  const started = new Promise((resolve) => {
+    const onUpdated = (id, change) => {
+      if (id === tabId && change.status === "loading") setTimeout(() => resolve(null), 250);
+    };
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    stop = () => chrome.tabs.onUpdated.removeListener(onUpdated);
+  });
+  return { started, stop };
+}
+
+// Element ids are "12" in the main frame and "7_12" inside frame 7 (ERP portals live in iframes).
+function publicId(frameId, id) {
+  return frameId ? `${frameId}_${id}` : String(id);
+}
+
+function withPublicIds(result, frameId) {
+  if (!result) return result;
+  const out = { ...result, source: "chrome_extension" };
+  if (out.id !== undefined) out.id = publicId(frameId, out.id);
+  if (out.candidates) out.candidates = out.candidates.map((c) => ({ ...c, id: publicId(frameId, c.id) }));
+  return out;
+}
+
+async function listAllFrames(tabId, filterText, maxItems) {
+  const frames = (await runAgent(tabId, "list", [filterText, maxItems, false])).filter((f) => f.result);
+  frames.sort((a, b) => a.frameId - b.frameId);
+  const main = frames.find((f) => f.frameId === 0) || frames[0];
+  if (!main) return { status: "error", error: "No script result" };
+  const elements = [];
+  const docs = {};
+  let hidden = 0;
+  for (const { frameId, result } of frames) {
+    docs[frameId] = result.doc;
+    hidden += result.not_shown || 0;
+    for (const el of result.elements) {
+      if (elements.length < maxItems) elements.push({ ...el, id: publicId(frameId, el.id) });
+      else hidden += 1;
     }
-    el = best;
   }
+  const { doc, not_shown, ...rest } = main.result;
+  const out = { ...rest, source: "chrome_extension", docs, count: elements.length, elements };
+  if (hidden) out.not_shown = hidden;
+  return out;
+}
 
-  if (!el) {
-    return { status: 'not_found', source: 'chrome_extension', target: String(target), url: location.href };
-  }
-
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  el.focus();
-
-  if (el.isContentEditable) {
-    el.textContent = val;
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: val, inputType: 'insertText' }));
-  } else if (el.tagName.toLowerCase() === 'select') {
-    el.value = val;
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+async function act(tab, kind, params) {
+  const target = String(params.target ?? "").trim();
+  let frameId = 0;
+  let localTarget = target;
+  const byId = /^(?:(\d+)_)?(\d+)$/.exec(target);
+  if (byId) {
+    frameId = Number(byId[1] || 0);
+    localTarget = byId[2];
   } else {
-    const proto = el.tagName.toLowerCase() === 'textarea'
-      ? window.HTMLTextAreaElement.prototype
-      : window.HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-    if (setter) setter.call(el, val);
-    else el.value = val;
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    const probes = (await runAgent(tab.id, "probe", [target, kind])).filter((f) => f.result && f.result.score > 0);
+    probes.sort((a, b) => b.result.score - a.result.score || a.frameId - b.frameId);
+    if (probes.length) frameId = probes[0].frameId;
   }
+  if (!tab.active) await chrome.tabs.update(tab.id, { active: true });
 
-  if (pressEnter) {
-    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-    el.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-    if (el.form && typeof el.form.requestSubmit === 'function') {
-      try { el.form.requestSubmit(); } catch (_) {}
-    }
+  const doc = params.docs ? params.docs[frameId] || "" : "";
+  const args = kind === "click"
+    ? [localTarget, doc]
+    : [localTarget, String(params.value ?? ""), Boolean(params.press_enter), doc, false];
+  const before = tab.url;
+  let result;
+  const navigation = watchNavigation(tab.id);
+  try {
+    const answer = await Promise.race([runAgent(tab.id, kind, args, frameId), navigation.started]);
+    result = answer?.[0]?.result;
+  } catch (err) {
+    // The action itself may unload the frame before it can answer.
+    const now = await waitForLoad(tab.id);
+    if (now.url === before) throw err;
+  } finally {
+    navigation.stop();
   }
-
-  const readBack = el.isContentEditable ? (el.textContent || '') : (el.value || '');
-  return {
-    status: 'ok',
-    source: 'chrome_extension',
-    tag: el.tagName.toLowerCase(),
-    verified_value: readBack.slice(0, 120),
-    matched: readBack === val,
-    url: location.href,
-  };
+  if (!result) {
+    const now = await waitForLoad(tab.id);
+    return { status: "ok", source: "chrome_extension", page_changed: true, navigated: true, url: now.url, title: now.title };
+  }
+  return withPublicIds(result, frameId);
 }
 
 async function handleCommand(method, params) {
@@ -316,13 +235,23 @@ async function handleCommand(method, params) {
     if (!url) return { status: "error", error: "url is empty" };
     if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
     const tab = await pickTargetTab();
+    let tabId;
     if (tab) {
       await chrome.tabs.update(tab.id, { url, active: true });
       await chrome.windows.update(tab.windowId, { focused: true });
-      return { status: "ok", source: "chrome_extension", tab_id: tab.id, url };
+      tabId = tab.id;
+    } else {
+      tabId = (await chrome.tabs.create({ url, active: true })).id;
     }
-    const created = await chrome.tabs.create({ url, active: true });
-    return { status: "ok", source: "chrome_extension", tab_id: created.id, url };
+    const loaded = await waitForLoad(tabId);
+    return {
+      status: "ok",
+      source: "chrome_extension",
+      tab_id: tabId,
+      url: loaded.url || url,
+      title: loaded.title || "",
+      loaded: loaded.status === "complete",
+    };
   }
 
   const tab = await pickTargetTab();
@@ -331,31 +260,11 @@ async function handleCommand(method, params) {
   }
 
   if (method === "dom_list_elements") {
-    const res = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: pageListElements,
-      args: [String(params.filter_text || "").trim().toLowerCase(), Math.max(1, Math.min(100, Number(params.max_elements || 50)))],
-    });
-    return res[0]?.result || { status: "error", error: "No script result" };
+    const max = Math.max(1, Math.min(100, Number(params.max_elements || 50)));
+    return listAllFrames(tab.id, String(params.filter_text || ""), max);
   }
-
-  if (method === "dom_click") {
-    const res = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: pageClickElement,
-      args: [params.target],
-    });
-    return res[0]?.result || { status: "error", error: "No script result" };
-  }
-
-  if (method === "dom_fill") {
-    const res = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: pageFillElement,
-      args: [params.target, String(params.value ?? ""), Boolean(params.press_enter)],
-    });
-    return res[0]?.result || { status: "error", error: "No script result" };
-  }
+  if (method === "dom_click") return act(tab, "click", params);
+  if (method === "dom_fill") return act(tab, "fill", params);
 
   return { status: "error", error: `Unknown extension command: ${method}` };
 }
