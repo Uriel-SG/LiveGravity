@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>LiveGravity Bridge</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 12px 14px;
+      width: 260px;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 12.5px;
+      background: #131314;
+      color: #e3e3e3;
+    }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+    .badge { padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; font-family: Consolas, monospace; }
+    .on { background: rgba(129, 201, 149, 0.16); color: #81c995; border: 1px solid #81c995; }
+    .off { background: rgba(242, 139, 130, 0.16); color: #f28b82; border: 1px solid #f28b82; }
+    .tab-box { padding: 8px; background: #1e1f20; border: 1px solid #333537; border-radius: 5px; margin-bottom: 10px; }
+    .lbl { font-size: 10px; color: #9aa0a6; text-transform: uppercase; margin-bottom: 3px; }
+    .val { font-size: 11.5px; word-break: break-word; }
+    button {
+      width: 100%; height: 30px; border: 1px solid #8ab4f8; border-radius: 5px;
+      background: #8ab4f8; color: #0f1419; font-weight: 600; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <div class="brand">
+      <img src="icons/icon-48.png" width="20" height="20" alt="" />
+      <span>LiveGravity</span>
+    </div>
+    <span id="statusBadge" class="badge off">OFFLINE</span>
+  </div>
+  <div class="tab-box">
+    <div class="lbl">Active Target Tab</div>
+    <div id="tabInfo" class="val">--</div>
+  </div>
+  <button id="reconnectBtn" type="button">Reconnect Bridge</button>
+  <script src="popup.js"></script>
+</body>
+</html>

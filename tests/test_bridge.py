@@ -114,6 +114,8 @@ def test_live_config_and_tool_declarations() -> None:
     assert "dom_list_elements" in names
     assert "dom_click" in names
     assert "dom_fill" in names
+    assert "dom_list_tabs" in names
+    assert "dom_switch_tab" in names
     assert "desktop_som_snapshot" in names
     assert "desktop_click_mark" in names
     assert "anchor_click" in names
@@ -463,3 +465,19 @@ def test_smart_safety_visual_anchor_and_som(tmp_path: Path, monkeypatch: pytest.
     )
     assert desktop.desktop_find_element("Notifiche", scope="auto")["found"] is False
     assert desktop.desktop_find_element("Notifiche", scope="desktop")["found"] is True
+
+
+def test_chrome_extension_ws_bridge_and_routing(tmp_path: Path) -> None:
+    import json
+
+    app = create_app(env_path=tmp_path / ".env")
+    client = TestClient(app)
+
+    with client.websocket_connect("/ws/extension") as ws:
+        ws.send_text(json.dumps({"type": "hello", "version": "1.0.0"}))
+        status = client.get("/api/status").json()
+        assert status["extension"]["connected"] is True
+
+        ws.send_text(json.dumps({"type": "ping"}))
+        pong = json.loads(ws.receive_text())
+        assert pong["type"] == "pong"

@@ -32,13 +32,17 @@ To create Windows shortcuts with the **LiveGravity** icon (in the project folder
 .\create_shortcut.ps1
 ```
 
-For maximum speed and 99.9% accuracy on Web apps and Web ERPs, click **Chrome CDP** in the console to launch Chrome/Edge with remote debugging enabled on port `9222`.
+For maximum speed and 99.9% accuracy on Web apps and Web ERPs **using your already logged-in Chrome browser (zero re-login)**:
+1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
+2. Click **Load unpacked** and select the `extension/` folder of this repository.
+3. The **LiveGravity DOM Bridge** badge turns **`ON`** and `EXT ON` appears in the LiveGravity top bar. *(Optionally, you can still use **Chrome CDP** on port `9222` as an alternative.)*
 
 ## Key Features
 
 ### 1. 3-Engine Precision Architecture (Web, Desktop & Legacy ERPs)
-- **Web & Web-ERP DOM Bridge (Chrome DevTools Protocol, ~15ms, 99.9% accuracy)**:
-  - `dom_list_elements`, `dom_click`, `dom_fill` (React/Vue/Angular-safe with `value` read-back verification), and `dom_navigate` — zero coordinate drift, immune to scrolling or window resizing.
+- **Authenticated Chrome MV3 Extension + CDP DOM Bridge (~15ms, 99.9% accuracy)**:
+  - Runs directly inside your existing logged-in Chrome profile (`extension/`, WebSocket `/ws/extension`) with automatic fallback to Chrome CDP (`:9222`).
+  - `dom_list_elements`, `dom_click`, `dom_fill` (React/Vue/Angular & `contenteditable`-safe with `value` read-back verification), `dom_navigate`, `dom_list_tabs`, and `dom_switch_tab` — zero coordinate drift, immune to scrolling, bookmarks bars, or window resizing.
 - **Native Windows Apps & Desktop ERPs (UIA + Set-of-Marks, ~25ms, 100% accuracy)**:
   - `desktop_som_snapshot` overlays numbered badges `[1]..[N]` on real UI Automation controls and streams the annotated frame to Gemini Live; `desktop_click_mark` and `desktop_fill_mark` hit exact mathematical UIA bounding-box centers.
   - Full UIA coverage across the active window, Desktop icons (`SysListView32`), and Windows taskbar (`Shell_TrayWnd`), plus direct Desktop item launch (`desktop_open_app_or_url`).

@@ -285,6 +285,7 @@
     telFrame: document.getElementById("telFrame"),
     telScreen: document.getElementById("telScreen"),
     telAgy: document.getElementById("telAgy"),
+    telExt: document.getElementById("telExt"),
     telCdp: document.getElementById("telCdp"),
     telKey: document.getElementById("telKey"),
     modelLabel: document.getElementById("modelLabel"),
@@ -517,6 +518,8 @@
     state.config = status;
     el.modelLabel.textContent = status.model || "--";
     el.telAgy.textContent = status.agy_available ? "OK" : "MISSING";
+    const extOk = Boolean(status.extension && status.extension.connected);
+    el.telExt.textContent = extOk ? "ON" : "OFF";
     const cdpOk = Boolean(status.cdp && status.cdp.available);
     el.telCdp.textContent = cdpOk ? `:${status.cdp_port || 9222}` : "OFF";
     el.launchCdpBtn.classList.toggle("btn-active", cdpOk);

@@ -399,13 +399,29 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         types.FunctionDeclaration(
             name="dom_navigate",
-            description="FAST navigates the active CDP browser tab directly to a URL via Page.navigate.",
+            description="FAST navigates the active browser tab directly to a URL (via Chrome Extension in your logged-in Chrome or CDP).",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
                     "url": types.Schema(type=types.Type.STRING, description="Target URL"),
                 },
                 required=["url"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="dom_list_tabs",
+            description="Lists all open web tabs in the user's authenticated Chrome browser via the LiveGravity Chrome Extension.",
+            parameters=types.Schema(type=types.Type.OBJECT, properties={}),
+        ),
+        types.FunctionDeclaration(
+            name="dom_switch_tab",
+            description="Switches focus directly to an open Chrome tab matching a title/URL substring or numeric tab ID.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "query": types.Schema(type=types.Type.STRING, description="Tab ID or partial title/URL (e.g. 'LinkedIn')"),
+                },
+                required=["query"],
             ),
         ),
         types.FunctionDeclaration(
@@ -944,6 +960,10 @@ class LiveBridgeSession:
             )
         if name == "dom_navigate":
             return await browser_dom.dom_navigate(args.get("url", ""), port=self.settings.cdp_port)
+        if name == "dom_list_tabs":
+            return await browser_dom.dom_list_tabs()
+        if name == "dom_switch_tab":
+            return await browser_dom.dom_switch_tab(args.get("query", ""))
         if name == "desktop_som_snapshot":
             meta, som_jpeg = await asyncio.to_thread(
                 som.desktop_som_snapshot,

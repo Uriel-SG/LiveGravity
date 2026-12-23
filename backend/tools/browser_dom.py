@@ -10,6 +10,8 @@ from typing import Any
 import httpx
 import websockets
 
+from backend.tools.extension_bridge import extension_bridge
+
 DEFAULT_CDP_PORT = 9222
 
 _INSPECT_DOM_JS = r"""
@@ -275,6 +277,11 @@ async def cdp_status(port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
 
 
 async def dom_list_elements(filter_text: str = "", max_elements: int = 50, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
+    if extension_bridge.is_connected():
+        return await extension_bridge.call(
+            "dom_list_elements",
+            {"filter_text": filter_text, "max_elements": max_elements},
+        )
     expr = (
         _INSPECT_DOM_JS
         .replace("__FILTER__", json.dumps((filter_text or "").strip().lower()))
@@ -284,11 +291,18 @@ async def dom_list_elements(filter_text: str = "", max_elements: int = 50, port:
 
 
 async def dom_click(target: str | int, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
+    if extension_bridge.is_connected():
+        return await extension_bridge.call("dom_click", {"target": target})
     expr = _CLICK_DOM_JS.replace("__TARGET__", json.dumps(target))
     return await _cdp_eval(expr, port=port)
 
 
 async def dom_fill(target: str | int, value: str, press_enter: bool = False, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
+    if extension_bridge.is_connected():
+        return await extension_bridge.call(
+            "dom_fill",
+            {"target": target, "value": value, "press_enter": press_enter},
+        )
     expr = (
         _FILL_DOM_JS
         .replace("__TARGET__", json.dumps(target))
@@ -299,6 +313,8 @@ async def dom_fill(target: str | int, value: str, press_enter: bool = False, por
 
 
 async def dom_navigate(url: str, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]:
+    if extension_bridge.is_connected():
+        return await extension_bridge.call("dom_navigate", {"url": url})
     clean = (url or "").strip()
     if not clean:
         raise ValueError("url must not be empty.")
@@ -317,6 +333,24 @@ async def dom_navigate(url: str, port: int = DEFAULT_CDP_PORT) -> dict[str, Any]
                 if "error" in msg:
                     return {"status": "error", "error": str(msg["error"])}
                 return {"status": "ok", "method": "cdp_page_navigate", "url": clean}
+
+
+async def dom_list_tabs() -> dict[str, Any]:
+    if not extension_bridge.is_connected():
+        return {
+            "status": "extension_unavailable",
+            "message": "Install and connect the LiveGravity Chrome Extension (extension/) to list/switch tabs in your authenticated Chrome.",
+        }
+    return await extension_bridge.call("dom_list_tabs")
+
+
+async def dom_switch_tab(query: str) -> dict[str, Any]:
+    if not extension_bridge.is_connected():
+        return {
+            "status": "extension_unavailable",
+            "message": "Install and connect the LiveGravity Chrome Extension (extension/) to switch tabs in your authenticated Chrome.",
+        }
+    return await extension_bridge.call("dom_switch_tab", {"query": query})
 
 
 def launch_debug_browser(port: int = DEFAULT_CDP_PORT, start_url: str = "") -> dict[str, Any]:

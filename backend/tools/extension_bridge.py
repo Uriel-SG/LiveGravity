@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from typing import Any
+
+from fastapi import WebSocket
+
+
+class ChromeExtensionBridge:
+    """Manages the local WebSocket link to the unpacked LiveGravity Chrome MV3 extension."""
+
+    def __init__(self) -> None:
+        self._ws: WebSocket | None = None
+        self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._send_lock = asyncio.Lock()
+
+    def is_connected(self) -> bool:
+        return self._ws is not None
+
+    def status(self) -> dict[str, Any]:
+        return {"connected": self.is_connected()}
+
+    async def handle_websocket(self, websocket: WebSocket) -> None:
+        await websocket.accept()
+        # Replace previous socket if extension reconnected
+        self._ws = websocket
+        try:
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    msg = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+
+                mtype = msg.get("type")
+                if mtype == "ping":
+                    async with self._send_lock:
+                        await websocket.send_text(json.dumps({"type": "pong"}))
+                elif mtype == "response":
+                    req_id = str(msg.get("id", ""))
+                    fut = self._pending.pop(req_id, None)
+                    if fut and not fut.done():
+                        res = msg.get("result")
+                        fut.set_result(res if isinstance(res, dict) else {"status": "ok", "value": res})
+        except Exception:
+            pass
+        finally:
+            if self._ws is websocket:
+                self._ws = None
+            for req_id, fut in list(self._pending.items()):
+                if not fut.done():
+                    fut.set_result({"status": "error", "error": "Chrome extension disconnected."})
+                self._pending.pop(req_id, None)
+
+    async def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = 5.0) -> dict[str, Any]:
+        ws = self._ws
+        if ws is None:
+            return {"status": "extension_unavailable", "message": "LiveGravity Chrome Extension is not connected."}
+
+        req_id = uuid.uuid4().hex[:12]
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._pending[req_id] = fut
+
+        try:
+            async with self._send_lock:
+                await ws.send_text(json.dumps({"id": req_id, "method": method, "params": params or {}}))
+            return await asyncio.wait_for(fut, timeout=timeout)
+        except asyncio.TimeoutError:
+            return {"status": "error", "error": f"Chrome extension timed out on '{method}'."}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        finally:
+            self._pending.pop(req_id, None)
+
+
+extension_bridge = ChromeExtensionBridge()

@@ -24,6 +24,7 @@ from backend.config import (
 )
 from backend.live_bridge import LiveBridgeSession
 from backend.tools import anchors, browser_dom, desktop, skills
+from backend.tools.extension_bridge import extension_bridge
 
 STATIC_DIR = PROJECT_ROOT / "static"
 
@@ -136,6 +137,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     async def api_status() -> dict[str, Any]:
         payload = _build_status_payload(app.state.env_path, len(app.state.active_sessions))
         payload["cdp"] = await browser_dom.cdp_status(port=payload["cdp_port"])
+        payload["extension"] = extension_bridge.status()
         payload["anchor_count"] = len(anchors.anchor_list())
         return payload
 
@@ -258,6 +260,10 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
             "skill": saved,
             "content": body,
         }
+
+    @app.websocket("/ws/extension")
+    async def ws_extension(websocket: WebSocket) -> None:
+        await extension_bridge.handle_websocket(websocket)
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket) -> None:

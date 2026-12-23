@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "LiveGravity DOM Bridge",
+  "version": "1.0.0",
+  "description": "Connects your authenticated Chrome browser tabs directly to LiveGravity (127.0.0.1:8765) for fast, 99.9% accurate DOM automation.",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "LiveGravity DOM Bridge",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-48.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}
