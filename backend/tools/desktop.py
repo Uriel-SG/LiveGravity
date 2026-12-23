@@ -100,10 +100,20 @@ MUTATING_DESKTOP_TOOLS: set[str] = {
     "desktop_open_app_or_url",
     "desktop_focus_window",
     "desktop_close_window",
+    "browser_navigate",
 }
 
 TITLEBAR_CLOSE_NAMES: set[str] = {"close", "chiudi", "cerrar", "fermer", "schließen"}
 TITLEBAR_CHROME_IDS: set[str] = {"close", "minimize", "maximize", "restore"}
+BROWSER_WINDOW_HINTS: tuple[str, ...] = ("chrome", "edge", "firefox", "brave", "opera", "vivaldi")
+OMNIBOX_HINTS: tuple[str, ...] = (
+    "barra degli indirizzi",
+    "address and search",
+    "address bar",
+    "omnibox",
+    "cerca o digita",
+    "search or enter web address",
+)
 
 
 def norm_to_screen(x: int | float, y: int | float) -> tuple[int, int]:
@@ -179,6 +189,29 @@ def capture_screen_thumb() -> Image.Image | None:
         return None
 
 
+def capture_live_jpeg_bytes(max_w: int = 1280, quality: int = 75) -> bytes | None:
+    try:
+        img = ImageGrab.grab(all_screens=False).convert("RGB")
+        if img.width > max_w:
+            scale = max_w / img.width
+            img = img.resize((max_w, max(1, round(img.height * scale))), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def _is_browser_window(title: str) -> bool:
+    low = (title or "").lower()
+    return any(h in low for h in BROWSER_WINDOW_HINTS)
+
+
+def _is_omnibox_name(name: str) -> bool:
+    low = (name or "").lower()
+    return any(h in low for h in OMNIBOX_HINTS)
+
+
 def compute_diff_pct(before: Image.Image | None, after: Image.Image | None) -> float:
     if before is None or after is None or before.size != after.size:
         return -1.0
@@ -218,24 +251,36 @@ def _build_verification(
     screen_changed = diff_pct < 0 or diff_pct >= 0.12
     window_changed = before_win != after_win
 
-    warning = ""
+    warnings: list[str] = []
     if action_kind == "scroll" and not screen_changed:
         if focused.get("type") in {"Edit", "ComboBox"}:
-            warning = (
+            warnings.append(
                 f"Screen did NOT scroll (diff={diff_pct}%). Focus is inside text input "
                 f"'{focused.get('name') or focused.get('type')}'. Click neutral page content "
                 f"(e.g. x=500, y=500) or press Escape first, then retry scrolling."
             )
         else:
-            warning = (
+            warnings.append(
                 f"Screen did NOT scroll (diff={diff_pct}%). Cursor may not be over the scrollable area "
                 f"or the page reached its boundary. Move cursor to the scrollable content and retry."
             )
-    elif action_kind == "click" and not screen_changed and not window_changed:
-        warning = (
-            f"Visual screen barely changed after click (diff={diff_pct}%). "
-            f"Verify on the next frame whether the click actually hit the intended target."
-        )
+    elif action_kind == "click":
+        if _is_omnibox_name(focused.get("name", "")):
+            warnings.append(
+                f"WRONG TARGET: Click landed on the browser Address/Search bar ('{focused.get('name')}'), "
+                "NOT inside the webpage! Do NOT type webpage searches here; use desktop_locate_and_click "
+                "for in-page inputs or browser_navigate(url) to visit a URL."
+            )
+        if window_changed and _is_browser_window(before_win) and _is_browser_window(after_win):
+            warnings.append(
+                f"NAVIGATION DRIFT: Browser tab/page changed from '{before_win}' to '{after_win}'. "
+                "Verify you did not accidentally click a bookmark or tab; use browser_navigate(url) to return if wrong."
+            )
+        if not screen_changed and not window_changed:
+            warnings.append(
+                f"Visual screen barely changed after click (diff={diff_pct}%). "
+                "Verify with desktop_verify_screen whether the click actually hit the intended target."
+            )
 
     return {
         "screen_changed": screen_changed,
@@ -244,7 +289,7 @@ def _build_verification(
         "before_window": before_win,
         "after_window": after_win,
         "focused_control": focused,
-        "warning": warning,
+        "warning": " | ".join(warnings),
     }
 
 
@@ -497,6 +542,42 @@ def desktop_close_window(title_query: str) -> dict[str, Any]:
     }
 
 
+def browser_navigate(url: str) -> dict[str, Any]:
+    clean = (url or "").strip()
+    if not clean:
+        raise ValueError("url must not be empty.")
+    if not (clean.lower().startswith("http://") or clean.lower().startswith("https://")):
+        clean = "https://" + clean
+
+    before_win = get_active_window_title()
+    before_thumb = capture_screen_thumb()
+
+    # Focus an open browser if current foreground is not a browser
+    if not _is_browser_window(before_win):
+        focused_browser = False
+        for hint in ("Chrome", "Edge", "Brave", "Firefox"):
+            res = desktop_focus_window(hint)
+            if res.get("status") == "ok":
+                focused_browser = True
+                break
+        if not focused_browser:
+            webbrowser.open(clean)
+            verification = _build_verification("navigate", before_win, before_thumb, settle_sec=1.2)
+            return {"status": "ok", "method": "webbrowser.open", "url": clean, "verification": verification}
+
+    # Deterministic Ctrl+L -> paste URL -> Enter
+    pyautogui.hotkey("ctrl", "l")
+    time.sleep(0.12)
+    desktop_type_text(clean, press_enter=True)
+    verification = _build_verification("navigate", before_win, before_thumb, settle_sec=1.2)
+    return {
+        "status": "ok",
+        "method": "ctrl_l_paste_enter",
+        "url": clean,
+        "verification": verification,
+    }
+
+
 def desktop_open_app_or_url(target: str) -> dict[str, Any]:
     clean = (target or "").strip()
     if not clean:
@@ -692,6 +773,7 @@ def _collect_uia_elements(
             root_rect = root.BoundingRectangle
         except Exception:
             root_rect = None
+        root_is_browser = _is_browser_window(getattr(root, "Name", "") or get_active_window_title())
 
         queue: deque[tuple[Any, int]] = deque([(root, 0)])
         visited = 0
@@ -719,12 +801,15 @@ def _collect_uia_elements(
                     if type_ok and text_ok:
                         nx, ny = screen_to_norm(cx, cy)
                         in_titlebar = False
+                        in_browser_chrome = False
                         if root_rect and root_rect.width() > 100:
                             near_top_right = (cy - root_rect.top) <= 56 and (root_rect.right - cx) <= 170
                             if near_top_right and (
                                 name.lower() in TITLEBAR_CLOSE_NAMES or auto_id.lower() in TITLEBAR_CHROME_IDS
                             ):
                                 in_titlebar = True
+                            if root_is_browser and ((cy - root_rect.top) <= 135 or _is_omnibox_name(name)):
+                                in_browser_chrome = True
                         results.append(
                             {
                                 "name": name[:120],
@@ -737,6 +822,7 @@ def _collect_uia_elements(
                                 "rect": [int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)],
                                 "interactive": is_interactive,
                                 "in_titlebar": in_titlebar,
+                                "in_browser_chrome": in_browser_chrome,
                             }
                         )
 
@@ -814,6 +900,7 @@ def desktop_find_element(
     control_type: str = "",
     scope: str = "auto",
     allow_window_close: bool = False,
+    allow_browser_chrome: bool = False,
 ) -> dict[str, Any]:
     query = (name or "").strip()
     if not query:
@@ -852,6 +939,22 @@ def desktop_find_element(
                 ),
             }
         candidates = safe_candidates
+
+    if not allow_browser_chrome and candidates:
+        page_candidates = [c for c in candidates if not c.get("in_browser_chrome")]
+        if page_candidates:
+            candidates = page_candidates
+        elif any(_is_omnibox_name(c.get("name", "")) for c in candidates):
+            return {
+                "found": False,
+                "blocked_browser_chrome": True,
+                "query": query,
+                "message": (
+                    f"Blocked clicking the browser Address/Search bar ('{candidates[0].get('name')}') instead of an in-page element! "
+                    "To visit a URL use browser_navigate(url). To click a search box or button INSIDE the webpage "
+                    "(below the browser bookmarks bar), use desktop_locate_and_click with a clear visual description."
+                ),
+            }
 
     if not candidates:
         fallback = _collect_desktop_icons()[:10] + _collect_uia_elements(max_elements=10, scope="foreground")

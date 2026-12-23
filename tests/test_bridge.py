@@ -105,6 +105,8 @@ def test_live_config_and_tool_declarations() -> None:
     assert "desktop_list_windows" in names
     assert "desktop_focus_window" in names
     assert "desktop_close_window" in names
+    assert "browser_navigate" in names
+    assert "desktop_verify_screen" in names
     assert "shell_run" in names
     assert "skill_list" in names
     assert "skill_read" in names
@@ -312,6 +314,42 @@ def test_titlebar_close_guard_and_scroll_verification(monkeypatch: pytest.Monkey
 
     allowed = desktop.desktop_find_element("Chiudi", allow_window_close=True)
     assert allowed["found"] is True
+
+    # Browser Chrome Guard: searching "Cerca" must NOT click Chrome's Address/Search bar
+    monkeypatch.setattr(
+        desktop,
+        "_collect_uia_elements",
+        lambda **kw: [
+            {
+                "name": "Barra degli indirizzi e di ricerca",
+                "type": "Edit",
+                "automation_id": "",
+                "x_px": 500,
+                "y_px": 62,
+                "x_norm": 260,
+                "y_norm": 52,
+                "rect": [180, 48, 900, 76],
+                "interactive": True,
+                "in_titlebar": False,
+                "in_browser_chrome": True,
+            }
+        ],
+    )
+    blocked_omni = desktop.desktop_find_element("Cerca")
+    assert blocked_omni["found"] is False
+    assert blocked_omni["blocked_browser_chrome"] is True
+
+    # Click verification flags WRONG TARGET (omnibox) and NAVIGATION DRIFT (bookmark click)
+    monkeypatch.setattr(desktop, "capture_screen_thumb", lambda: white)
+    monkeypatch.setattr(desktop, "get_active_window_title", lambda: "GitHub - Google Chrome")
+    monkeypatch.setattr(
+        desktop,
+        "get_focused_control_info",
+        lambda: {"name": "Barra degli indirizzi e di ricerca", "type": "Edit"},
+    )
+    v_click = desktop._build_verification("click", "LinkedIn - Google Chrome", black, settle_sec=0)
+    assert "WRONG TARGET" in v_click["warning"]
+    assert "NAVIGATION DRIFT" in v_click["warning"]
 
 
 def test_shell_run_and_skills_crud(tmp_path: Path) -> None:

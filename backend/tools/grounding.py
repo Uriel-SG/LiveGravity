@@ -21,7 +21,19 @@ Return ONLY a JSON object with this exact schema:
 Rules:
 - box_2d coordinates MUST be integers in [0, 1000] ordered strictly as [ymin, xmin, ymax, xmax], where (0, 0) is top-left and (1000, 1000) is bottom-right of the image.
 - Keep box_2d tightly fitted around the clickable button, icon, link, or input field itself.
+- IMPORTANT: When looking for an element INSIDE a website (like LinkedIn's search bar or a post's close X), NEVER pick the browser's top address bar, bookmarks bar, or browser window close X at the very top of the screen! Look inside the webpage content below the bookmarks bar.
 - If the target is not clearly visible on the screenshot, set "found": false and "box_2d": [0, 0, 0, 0].
+"""
+
+VERIFY_PROMPT = """You are a strict visual verifier checking whether a desktop action achieved its expected outcome on this screenshot.
+Return ONLY a JSON object with this exact schema:
+{
+  "achieved": true | false,
+  "actual_state": "1 concise sentence describing what is actually visible and focused right now (active page/app, search bar, modal, etc.)",
+  "issue": "empty string if achieved=true, otherwise concise explanation of what went wrong (e.g. clicked browser address bar or bookmark instead of website search box)",
+  "suggested_next_step": "empty string if achieved=true, otherwise 1 concrete corrective tool action"
+}
+Be strictly honest: if the expected state is NOT clearly visible on screen, set "achieved": false.
 """
 
 
@@ -99,4 +111,55 @@ def locate_target_on_screen(
         "x_px": px,
         "y_px": py,
         "confidence": float(data.get("confidence", 0.0)),
+    }
+
+
+def verify_screen_state(
+    expected_state: str,
+    api_key: str,
+    model: str = "gemini-flash-lite-latest",
+) -> dict[str, Any]:
+    clean_expected = (expected_state or "").strip()
+    if not clean_expected:
+        raise ValueError("expected_state must not be empty.")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY is missing for visual verification.")
+
+    img = ImageGrab.grab(all_screens=False).convert("RGB")
+    max_w = 1440
+    if img.width > max_w:
+        scale = max_w / img.width
+        img = img.resize((max_w, max(1, round(img.height * scale))), Image.Resampling.LANCZOS)
+
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=82)
+    jpeg_bytes = buf.getvalue()
+
+    client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+    response = client.models.generate_content(
+        model=model,
+        contents=[
+            types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
+            f"{VERIFY_PROMPT}\nExpected state to verify: {clean_expected}",
+        ],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            temperature=0.0,
+        ),
+    )
+
+    raw_text = (response.text or "").strip()
+    if raw_text.startswith("```"):
+        raw_text = raw_text.strip("`").removeprefix("json").strip()
+    data = json.loads(raw_text)
+    if not isinstance(data, dict):
+        return {"achieved": False, "actual_state": raw_text[:200], "issue": "Malformed verifier response.", "suggested_next_step": ""}
+
+    return {
+        "achieved": bool(data.get("achieved", False)),
+        "actual_state": str(data.get("actual_state", "")),
+        "issue": str(data.get("issue", "")),
+        "suggested_next_step": str(data.get("suggested_next_step", "")),
+        "active_window": desktop.get_active_window_title(),
+        "focused_control": desktop.get_focused_control_info(),
     }

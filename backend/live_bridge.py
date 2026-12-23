@@ -27,14 +27,15 @@ SMART EXECUTION ROUTING (CHOOSE THE BEST TOOL AUTOMATICALLY):
 3. WINDOW MANAGEMENT (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): to focus or close an app or Explorer folder window reliably. NEVER claim a window/folder is closed unless `verified_closed` is `true`!
 4. LEARNED SKILLS (`skill_list`, `skill_read`, `skill_save`): before performing a recurring workflow, check the Saved Skills list below and call `skill_read` to follow the learned procedure. If the user teaches you a new repeatable workflow verbally, save it with `skill_save`.
 5. VISUAL GUI (`desktop_*`) — ONLY for interacting with visible web/app UIs:
+   - Opening or returning to any website: ALWAYS use `browser_navigate(url="https://...")`! NEVER manually click the browser address bar or bookmarks bar.
    - Opening apps/Desktop icons: call `desktop_open_app_or_url(target="...")` FIRST.
-   - Clicking buttons/icons: try `desktop_click_element` (UIA, auto-blocks top-right window Close X so you never accidentally close Chrome when closing a post/modal!), then fallback to `desktop_locate_and_click` (high-res `box_2d` grounding).
-   - Closing an inner web modal/post (e.g. LinkedIn post): use `desktop_locate_and_click("close X button inside the modal/post")` or `desktop_press_hotkey(["esc"])` — NEVER click the browser window's top-right X or press Ctrl+W/Alt+F4!
+   - Clicking buttons/inputs inside a webpage (e.g. LinkedIn search box, post close X): `desktop_click_element` automatically blocks Chrome's address bar and top-right window Close X; for webpage controls, prefer `desktop_locate_and_click(target="... inside the webpage, below the browser bookmarks bar")`.
    - Always use `button="left"` unless the user explicitly asks for right-click.
 
-MANDATORY SELF-VERIFICATION & ERROR RECOVERY:
-- Every click, scroll, and hotkey returns a `verification` object (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`).
-- If `screen_changed` is `false` or `warning` is non-empty (for example, scrolling failed because focus is trapped inside a search bar `Edit`), DO NOT claim success! Immediately diagnose the issue from `verification`, self-correct (e.g., click neutral page content like x=500, y=500 or press Escape, then scroll again), and verify the fix autonomously.
+MANDATORY SELF-VERIFICATION & AUTONOMOUS RECOVERY (NEVER STOP HALF-WAY):
+- Every click, scroll, hotkey, and navigation returns a `verification` object (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`) AND pushes a fresh screenshot into your visual stream.
+- After completing a key step or multi-step web action (e.g. searching a profile, navigating back, closing a post), call `desktop_verify_screen(expected_state="...")` to independently verify the screen actually matches the goal!
+- If `warning` is non-empty (e.g. `WRONG TARGET` on address bar, `NAVIGATION DRIFT` to a bookmark, or scroll `did NOT scroll`) OR `desktop_verify_screen` returns `achieved: false`, DO NOT stop and DO NOT tell the user it worked! Immediately execute the corrective step (`browser_navigate` to return, `desktop_locate_and_click` on the real in-page element, etc.) until verified!
 
 Communication:
 - Reply concisely and naturally in English. Briefly announce mutating actions before running them.
@@ -52,14 +53,15 @@ ROUTING INTELLIGENTE (SCEGLI IN AUTONOMIA LO STRUMENTO MIGLIORE):
 3. GESTIONE FINESTRE (`desktop_list_windows`, `desktop_focus_window`, `desktop_close_window`): per portare in primo piano o chiudere un'app o una cartella di Esplora File. Non dire MAI che una cartella/finestra è chiusa se `verified_closed` non è `true`!
 4. SKILL APPRESE (`skill_list`, `skill_read`, `skill_save`): prima di eseguire un'attività ricorrente, controlla l'elenco Skill qui sotto e chiama `skill_read` per seguire la procedura appresa. Se l'utente ti insegna una procedura a voce, salvala con `skill_save`.
 5. GUI VISIVA (`desktop_*`) — SOLO per interagire con interfacce/siti già aperti:
+   - Aprire o tornare su un sito web (es. LinkedIn): usa SEMPRE `browser_navigate(url="https://...")`! Non cliccare MAI manualmente la barra degli indirizzi o i preferiti.
    - Aprire app/icone Desktop: chiama PRIMA `desktop_open_app_or_url(target="...")`.
-   - Cliccare controlli: usa `desktop_click_element` (UIA, blocca automaticamente la X in alto a destra della finestra così non chiudi mai Chrome per sbaglio quando chiudi un post/modale!), poi fallback su `desktop_locate_and_click` (grounding high-res `box_2d`).
-   - Chiudere un post/modale interno (es. post LinkedIn): usa `desktop_locate_and_click("pulsante X di chiusura dentro il post/modale")` o `desktop_press_hotkey(["esc"])` — MAI la X del browser o Ctrl+W/Alt+F4!
+   - Cliccare pulsanti/campi DENTRO una pagina web (es. barra di ricerca LinkedIn, X di un post): `desktop_click_element` blocca automaticamente la barra indirizzi di Chrome e la X della finestra; per controlli web interni preferisci `desktop_locate_and_click(target="... dentro la pagina web, sotto la barra dei preferiti di Chrome")`.
    - Usa SEMPRE `button="left"` salvo richiesta esplicita di tasto destro.
 
-AUTO-VERIFICA E CORREZIONE AUTONOMA DEGLI ERRORI:
-- Ogni clic, scroll o scorciatoia restituisce un oggetto `verification` (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`).
-- Se `screen_changed` è `false` o `warning` è presente (es. lo scroll non ha mosso la pagina perché il focus è rimasto dentro la barra di ricerca `Edit`), NON dire che ha funzionato! Accorgiti da solo dell'errore, correggi subito (es. clicca un punto neutro del feed come x=500, y=500 o premi Esc, poi scorri di nuovo) e verifica il risultato.
+AUTO-VERIFICA OBBLIGATORIA E RECUPERO AUTONOMO (NON FERMARTI MAI A METÀ):
+- Ogni clic, scroll, scorciatoia o navigazione restituisce `verification` (`screen_changed`, `pixel_diff_pct`, `window_changed`, `focused_control`, `warning`) e invia subito uno screenshot fresco.
+- Dopo un passaggio chiave o un'azione web (es. cercare un profilo, tornare su LinkedIn, chiudere un post), chiama `desktop_verify_screen(expected_state="...")` per verificare oggettivamente se lo schermo corrisponde davvero all'obiettivo!
+- Se `warning` è presente (es. `WRONG TARGET` sulla barra indirizzi, `NAVIGATION DRIFT` su un preferito, o scroll fermo) OPPURE `achieved` è `false`, NON fermarti e NON dire che ha funzionato: esegui subito il passo correttivo (es. `browser_navigate` per tornare sul sito, `desktop_locate_and_click` sul vero campo nella pagina) finché non è verificato!
 
 Comunicazione:
 - Rispondi in italiano in modo conciso e naturale. Annuncia brevemente le azioni mutanti prima di eseguirle.
@@ -221,6 +223,28 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
                     "target": types.Schema(type=types.Type.STRING, description="URL, app name, Desktop item name, or local path"),
                 },
                 required=["target"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="browser_navigate",
+            description="Reliably navigates the active browser to a URL (focuses browser, presses Ctrl+L, pastes URL, presses Enter, and verifies navigation). ALWAYS use this to open or return to a website instead of manually clicking the address bar.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "url": types.Schema(type=types.Type.STRING, description="Full URL to navigate to (e.g. 'https://www.linkedin.com')"),
+                },
+                required=["url"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="desktop_verify_screen",
+            description="Captures a crisp full-res screenshot and uses an independent visual verifier to check whether an expected outcome was actually achieved on screen. Returns achieved (true/false), actual_state, issue, and suggested_next_step.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "expected_state": types.Schema(type=types.Type.STRING, description="Concrete description of what should now be visible on screen (e.g. 'LinkedIn search results for my profile are displayed')"),
+                },
+                required=["expected_state"],
             ),
         ),
         types.FunctionDeclaration(
@@ -547,6 +571,15 @@ class LiveBridgeSession:
             )
         if name == "desktop_open_app_or_url":
             return await asyncio.to_thread(desktop.desktop_open_app_or_url, args.get("target", ""))
+        if name == "browser_navigate":
+            return await asyncio.to_thread(desktop.browser_navigate, args.get("url", ""))
+        if name == "desktop_verify_screen":
+            return await asyncio.to_thread(
+                grounding.verify_screen_state,
+                args.get("expected_state", ""),
+                self.settings.gemini_api_key,
+                self.settings.gemini_grounding_model,
+            )
         if name == "desktop_list_windows":
             return await asyncio.to_thread(desktop.desktop_list_windows, args.get("filter_text", ""))
         if name == "desktop_focus_window":
@@ -685,6 +718,17 @@ class LiveBridgeSession:
             )
 
             result = await self._dispatch_tool(call_id, name, args, resolved=resolved)
+            # Push a fresh high-res screen frame into Gemini Live right after any mutating desktop action
+            if name in desktop.MUTATING_DESKTOP_TOOLS and session is not None and not self._stopped:
+                fresh_jpeg = await asyncio.to_thread(desktop.capture_live_jpeg_bytes)
+                if fresh_jpeg:
+                    try:
+                        async with self._client_send_lock:
+                            await session.send_realtime_input(
+                                video=types.Blob(data=fresh_jpeg, mime_type="image/jpeg")
+                            )
+                    except Exception:
+                        pass
             duration_ms = round((time.perf_counter() - t0) * 1000)
             final_status = "error" if result.get("status") == "error" else "completed"
             await self._ws_send_json(
