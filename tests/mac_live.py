@@ -472,7 +472,7 @@ def _() -> Any:
         assert page["status"] == "ok", page
         listed = await browser_dom.dom_list_elements("", 20, 9333)
         assert listed["elements"], listed
-        clicked = await browser_dom.dom_click("Overview", 9333)
+        clicked = await browser_dom.dom_click("Domains", 9333)
         await browser_dom.dom_navigate("https://example.com", 9333)
         return page.get("title"), listed["elements"][:2], clicked["status"]
 

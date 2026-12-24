@@ -17,5 +17,11 @@ Status: IN CORSO, ramo `macos` | Updated: 2026-12-24
 - Chrome su Mac non si chiude con l'ultima finestra: `launcher._is_open` guarda la finestra, non il processo.
 - I menu aperti non compaiono tra le finestre del programma: `controls._open_menu` li trova da un punto al loro interno.
 
+- Chrome risponde con un errore (-25208) a `AXEnhancedUserInterface`, ma dopo circa 2,6 s descrive le pagine. `windows.prepare` glielo chiede all'inizio della conversazione, così non si aspetta.
+- `NSPanel.setFloatingPanel_` abbassa il livello della finestra: `setLevel_` va dopo.
+- `CGWindowListOptionIncludingWindow` non trova le finestre nel Dock, e una finestra chiusa può restare nell'elenco completo: per sapere se è aperta si guarda `AXWindows`.
+- Finestre di salvataggio: la risposta di `AXPress` sul pulsante non dice nulla (con la domanda «Sostituire?» è un errore anche se è stato premuto).
+
 ## Prove
 - `tests/mac_live.py` usa programmi veri sui Mac di GitHub Actions (`.github/workflows/mac.yml`), dove i permessi sono già concessi. Le schermate sono negli artefatti.
+- `[only web page, banner]` nel messaggio di un commit esegue solo quei passi e non costruisce l'app.
