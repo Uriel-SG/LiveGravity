@@ -32,6 +32,8 @@ def _data_dir() -> Path:
 
 
 DATA_DIR = _data_dir()
+# On a Mac the file chooser cannot look inside LiveGravity.app: the installed copy keeps the extension beside the settings
+EXTENSION_DIR = (DATA_DIR if FROZEN and IS_MAC else PROJECT_ROOT) / "extension"
 
 
 def module_command(module: str) -> list[str]:

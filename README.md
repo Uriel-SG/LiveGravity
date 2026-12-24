@@ -44,12 +44,24 @@ The program captures the main screen by itself, so there is nothing to choose. *
 
 `Ctrl+C` in the terminal stops the server. `.\create_shortcut.ps1` creates shortcuts with the LiveGravity icon in the project folder and on the Desktop.
 
+### On a Mac (preview)
+
+For macOS 13 or later, with Chrome, Edge or Brave. It lives on the `macos` branch and is tested on the Macs of GitHub Actions with real programs ([tests/mac_live.py](tests/mac_live.py)); it has not been used day to day yet.
+
+1. Open the `.dmg` (`arm64` for M1 and later, `intel` for the others) and drag LiveGravity into *Applications*.
+2. The app is not signed with an Apple certificate, so the first time macOS refuses to open it: go to *System Settings > Privacy & Security*, scroll down and press **Open Anyway**.
+3. Allow **Accessibility** (mouse, keyboard, reading the controls) and **Screen Recording**, then close and reopen LiveGravity. The bar at the top of the page tells which one is missing and opens the right page. With a new version macOS may ask again: remove LiveGravity from both lists with the minus button, then add it back.
+
+What is different there: every command of the menu bar is pressed by name (`app_menu`), which also covers Word, Excel, Pages and Numbers; the tools that read and change Office documents directly are Windows only. Settings and logs are in `~/Library/Application Support/LiveGravity`. The one-press update is not there yet: the bar opens the download page.
+
+From the source: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python launcher.py`. The permissions then go to the program you start it from, such as Terminal.
+
 ### Browser extension (recommended)
 
 It lets LiveGravity work inside the Chrome you are already logged into:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked** and choose the `extension/` folder (with the installer: `%LOCALAPPDATA%\Programs\LiveGravity\extension`).
+2. Click **Load unpacked** and choose the `extension/` folder (with the installer: `%LOCALAPPDATA%\Programs\LiveGravity\extension`; on a Mac `~/Library/Application Support/LiveGravity/extension`).
 3. The badge turns **ON** and the console shows `EXT ON`.
 
 From version 2.2 on, the extension updates itself when LiveGravity does; before that, press **Reload** on its card. Without the extension, the **Chrome CDP** button starts a separate Chrome or Edge profile controlled through port `9222`.
@@ -409,7 +421,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 
 ## Limits
 
-- Windows only.
+- Windows; the Mac version is a preview, see [above](#on-a-mac-preview).
 - Only the **primary monitor** is captured and clicked.
 - Programs running **as administrator** ignore input from a normal process.
 - Picture-only windows are tested on the practice ERP, not yet in a real Remote Desktop session: try a test server first.

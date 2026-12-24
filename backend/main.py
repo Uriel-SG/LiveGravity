@@ -16,6 +16,7 @@ from backend import __version__, memory, updates
 from backend.config import (
     DATA_DIR,
     DEFAULT_ENV_PATH,
+    EXTENSION_DIR,
     PRESET_MODELS,
     PRESET_VOICES,
     PROJECT_ROOT,
@@ -311,7 +312,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
 
     @app.post("/api/open-folder")
     async def api_open_folder(payload: OpenFolderRequest) -> dict[str, Any]:
-        folder = {"logs": LOGS_DIR, "data": DATA_DIR, "extension": PROJECT_ROOT / "extension"}[payload.what]
+        folder = {"logs": LOGS_DIR, "data": DATA_DIR, "extension": EXTENSION_DIR}[payload.what]
         folder.mkdir(parents=True, exist_ok=True)
         desktop._shell_open(folder)
         return {"status": "ok", "folder": str(folder)}

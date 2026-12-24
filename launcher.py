@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import runpy
+import shutil
 import socket
 import subprocess
 import sys
@@ -158,7 +159,7 @@ def main() -> None:
         runpy.run_module(module, run_name="__main__", alter_sys=True)
         return
 
-    from backend.config import DATA_DIR, load_settings
+    from backend.config import DATA_DIR, EXTENSION_DIR, PROJECT_ROOT, load_settings
 
     settings = load_settings()
     profile = DATA_DIR / "window"
@@ -183,6 +184,8 @@ def main() -> None:
 
     if getattr(sys, "frozen", False):
         _redirect_output(DATA_DIR / "logs")
+        if EXTENSION_DIR != PROJECT_ROOT / "extension":
+            shutil.copytree(PROJECT_ROOT / "extension", EXTENSION_DIR, dirs_exist_ok=True)
 
     import uvicorn
 
