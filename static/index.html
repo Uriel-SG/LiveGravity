@@ -65,6 +65,14 @@
       </div>
     </header>
 
+    <div id="updateBar" class="update-bar" role="status" hidden>
+      <span id="updateText"></span>
+      <div id="updateProgress" class="update-progress" hidden><div></div></div>
+      <button id="updateBtn" class="btn btn-primary" type="button" data-i18n="update_now">Update</button>
+      <button id="updateNewsBtn" class="btn" type="button" data-i18n="update_news">What's new</button>
+      <button id="updateLaterBtn" class="btn" type="button" data-i18n="update_later">Later</button>
+    </div>
+
     <main class="workspace">
       <section class="column column-left">
         <div class="panel panel-vision">
@@ -292,7 +300,8 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button id="openLogsBtn" class="btn btn-xs" type="button" data-i18n="open_logs" style="margin-right:auto;">Open log folder</button>
+          <button id="openLogsBtn" class="btn btn-xs" type="button" data-i18n="open_logs" >Open log folder</button>
+          <button id="checkUpdateBtn" class="btn btn-xs" type="button" data-i18n="update_check" style="margin-right:auto;">Check for updates</button>
           <button id="cancelSettingsBtn" class="btn" type="button" data-i18n="cancel">Cancel</button>
           <button id="saveSettingsBtn" class="btn btn-primary" type="submit" data-i18n="save_env">Save to .env</button>
         </div>

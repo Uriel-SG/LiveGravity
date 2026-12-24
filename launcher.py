@@ -72,6 +72,21 @@ def _open_window(port: int, profile: Path) -> subprocess.Popen[bytes] | None:
     return subprocess.Popen([exe, *options])
 
 
+def _close_window(window: subprocess.Popen[bytes]) -> None:
+    """As if the user had closed it, so that the browser keeps the microphone permission and does not report a crash."""
+    import ctypes
+
+    from backend.tools import win32
+
+    for shown in win32.app_windows():
+        if win32.is_console_window(shown["hwnd"]):
+            ctypes.windll.user32.PostMessageW(shown["hwnd"], 0x0010, 0, 0)  # WM_CLOSE
+    try:
+        window.wait(timeout=6)
+    except subprocess.TimeoutExpired:
+        window.terminate()
+
+
 def _redirect_output(folder: Path) -> None:
     """A program without a console has no output at all: what would be printed goes to a file."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -148,11 +163,14 @@ def main() -> None:
         _tell("LiveGravity non è riuscito ad avviarsi: vedi logs/server.log." if settings.language == "it" else "LiveGravity could not start: see logs/server.log.")
         return
 
+    from backend import updates
+
     window = _open_window(settings.port, profile)
-    if window is None:
-        worker.join()  # opened as a tab of the default browser: there is no window to wait for
-        return
-    window.wait()
+    # Opened as a tab of the default browser there is no window to wait for: the server lives until Windows closes it
+    while (window.poll() is None if window else worker.is_alive()) and not updates.quit_now.wait(0.4):
+        pass
+    if window and window.poll() is None:
+        _close_window(window)
     server.should_exit = True
     worker.join(timeout=8)
     os._exit(0)  # a tool still running in a thread must not keep the program alive without a window

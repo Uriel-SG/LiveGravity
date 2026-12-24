@@ -22,6 +22,8 @@
 
 The installer is not signed with a paid certificate, so Windows SmartScreen may warn you: *More info*, then *Run anyway*. It is built from this repository by [GitHub Actions](.github/workflows/build.yml), and its SHA-256 is published beside it.
 
+**Updates:** when a new version is out, a bar at the top says so. Press **Update**: the program downloads it, checks its SHA-256 against the one GitHub declares, closes, installs it and reopens. Nothing is installed without that press. Versions before 4.1.2 have no such button: update them once by hand.
+
 Closing the window closes the program. Settings, skills, memory and logs are in `%LOCALAPPDATA%\LiveGravity`, apart from the program: updating or removing it does not touch them.
 
 ### From the source
@@ -359,6 +361,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | `SPEECH_SPEED` | `1` | Speaking speed, from `0.8` to `1.6` |
 | `APP_LANGUAGE` | language of Windows | `en` or `it`, interface and voice |
 | `JOURNAL` | `on` | `off` disables the local activity log |
+| `UPDATE_CHECK` | `on` | `off` stops asking GitHub for new versions; the button in the settings still works |
 | `SAFETY_MODE` | `smart` | `smart`, `confirm` or `auto` |
 | `AGY_WORKSPACE` | | Default folder for Antigravity tasks |
 | `CDP_PORT` | `9222` | Chrome DevTools port |

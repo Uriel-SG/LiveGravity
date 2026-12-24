@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from google import genai
 from pydantic import BaseModel
 
-from backend import __version__, memory
+from backend import __version__, memory, updates
 from backend.config import (
     DATA_DIR,
     DEFAULT_ENV_PATH,
@@ -253,6 +253,27 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     async def api_open_key_page() -> dict[str, Any]:
         """In the user's own browser, where they are already signed in to Google: our window has a profile of its own."""
         await asyncio.to_thread(webbrowser.open, "https://aistudio.google.com/apikey")
+        return {"status": "ok"}
+
+    @app.get("/api/update")
+    async def api_update(force: bool = False, progress: bool = False) -> dict[str, Any]:
+        if progress:
+            return updates.status()
+        if not force and not load_settings(app.state.env_path).update_check:
+            return {**updates.status(), "available": ""}
+        return await asyncio.to_thread(updates.check, force)
+
+    @app.get("/api/update/result")
+    async def api_update_result() -> dict[str, Any]:
+        return await asyncio.to_thread(updates.last_result)
+
+    @app.post("/api/update/install")
+    async def api_update_install() -> dict[str, Any]:
+        return updates.install()
+
+    @app.post("/api/update/page")
+    async def api_update_page() -> dict[str, Any]:
+        await asyncio.to_thread(webbrowser.open, f"{updates.RELEASES}/latest")
         return {"status": "ok"}
 
     @app.get("/api/memory")

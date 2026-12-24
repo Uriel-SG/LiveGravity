@@ -941,6 +941,42 @@ body {
   border-top: 1px solid var(--border-subtle);
 }
 
+/* A new version */
+.update-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--info-bg);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.update-bar[hidden],
+.update-bar [hidden] {
+  display: none;
+}
+
+.update-bar > span {
+  flex: 1 1 260px;
+}
+
+.update-progress {
+  width: 180px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.update-progress > div {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
 /* Toast Stack */
 .toast-stack {
   position: fixed;

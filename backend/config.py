@@ -80,6 +80,7 @@ class AppSettings(BaseModel):
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1, le=65535)
     journal: bool = True
+    update_check: bool = True
 
 
 def parse_speed(value: Any) -> float:
@@ -146,6 +147,7 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         host=_get("HOST", "127.0.0.1") or "127.0.0.1",
         port=max(1, min(65535, port)),
         journal=_get("JOURNAL", "on").lower() not in {"off", "0", "false", "no"},
+        update_check=_get("UPDATE_CHECK", "on").lower() not in {"off", "0", "false", "no"},
     )
 
 

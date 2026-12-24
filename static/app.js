@@ -42,6 +42,21 @@
       model_auto: "Automatic (recommended)",
       key_help: 'Free key in one minute: open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, sign in with Google, press "Create API key", copy it here.',
       toast_reminder: "Reminder: {text}",
+      update_now: "Update",
+      update_news: "What's new",
+      update_later: "Later",
+      update_check: "Check for updates",
+      update_found: "LiveGravity {v} is available. It closes, updates and reopens by itself in about a minute.",
+      update_found_source: "LiveGravity {v} is available. This copy runs from the source: update it with git pull.",
+      update_downloading: "Downloading LiveGravity {v}...",
+      update_installing: "Installing LiveGravity {v}: the program closes now and reopens by itself.",
+      update_none: "You have the latest version ({v}).",
+      update_unreachable: "Could not check for updates: is the Internet connection working?",
+      update_failed_download: "The download was interrupted. Nothing has changed: try again.",
+      update_failed_fingerprint: "The downloaded file is not the one published, so it was thrown away. Nothing has changed.",
+      update_failed_other: "The update did not start. Nothing has changed: you can download it from the releases page.",
+      update_done: "Updated to version {v}.",
+      update_not_done: "The update to {v} was not completed. Try again, or download it from the releases page.",
       toast_ext_old: "The Chrome extension is an old version: open chrome://extensions and press the reload arrow on LiveGravity.",
       toast_not_monitor: "You are sharing a single window or tab. Share the entire screen for precise clicks.",
       sys_resumed: "Connection renewed, same conversation.",
@@ -193,6 +208,21 @@
       model_auto: "Automatico (consigliato)",
       key_help: 'Chiave gratuita in un minuto: apri <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, accedi con Google, premi «Crea chiave API» e copiala qui.',
       toast_reminder: "Promemoria: {text}",
+      update_now: "Aggiorna",
+      update_news: "Novità",
+      update_later: "Più tardi",
+      update_check: "Cerca aggiornamenti",
+      update_found: "È disponibile LiveGravity {v}. Si chiude, si aggiorna e si riapre da solo in circa un minuto.",
+      update_found_source: "È disponibile LiveGravity {v}. Questa copia parte dal codice sorgente: aggiornala con git pull.",
+      update_downloading: "Scarico LiveGravity {v}...",
+      update_installing: "Installo LiveGravity {v}: ora il programma si chiude e si riapre da solo.",
+      update_none: "Hai già l'ultima versione ({v}).",
+      update_unreachable: "Non riesco a cercare aggiornamenti: la connessione a Internet funziona?",
+      update_failed_download: "Il download si è interrotto. Non è cambiato nulla: riprova.",
+      update_failed_fingerprint: "Il file scaricato non è quello pubblicato, quindi è stato eliminato. Non è cambiato nulla.",
+      update_failed_other: "L'aggiornamento non è partito. Non è cambiato nulla: puoi scaricarlo dalla pagina delle release.",
+      update_done: "Aggiornato alla versione {v}.",
+      update_not_done: "L'aggiornamento alla {v} non è stato completato. Riprova, o scaricalo dalla pagina delle release.",
       toast_ext_old: "L'estensione di Chrome è una versione vecchia: apri chrome://extensions e premi la freccia di aggiornamento su LiveGravity.",
       toast_not_monitor: "Stai condividendo una sola finestra o scheda. Condividi lo schermo intero per clic precisi.",
       sys_resumed: "Connessione rinnovata, stessa conversazione.",
@@ -460,6 +490,9 @@
     return str;
   }
 
+  const update = { info: null, later: false };
+  const upd = (id) => document.getElementById(id);
+
   function applyLanguage(lang, persist = true) {
     state.lang = lang === "it" ? "it" : "en";
     document.documentElement.lang = state.lang;
@@ -485,6 +518,7 @@
     });
 
     // Update dynamic stateful labels
+    renderUpdate();
     setConnStatus(state.wsStatus);
     el.shareScreenBtn.textContent = state.screenStream || state.directScreen ? t("stop_screen") : t("share_screen");
     el.micBtn.textContent = state.micEnabled ? t("mic_on") : t("mic_off");
@@ -1882,11 +1916,59 @@
     }
   });
 
+  // Updates
+
+  function renderUpdate() {
+    const info = update.info || {};
+    const busy = info.phase === "downloading" || info.phase === "installing";
+    const key = busy ? `update_${info.phase}` : info.phase === "error" ? `update_failed_${info.reason}` : info.automatic ? "update_found" : "update_found_source";
+    upd("updateBar").hidden = !info.available || (update.later && !busy);
+    upd("updateText").textContent = info.available ? t(key, { v: info.available }) : "";
+    upd("updateProgress").hidden = !busy;
+    upd("updateProgress").firstElementChild.style.width = `${info.percent || 0}%`;
+    upd("updateBtn").hidden = busy || !info.automatic;
+    upd("updateNewsBtn").hidden = upd("updateLaterBtn").hidden = busy;
+  }
+
+  async function checkUpdate(force) {
+    try {
+      const info = await apiFetch(`/api/update${force ? "?force=true" : ""}`);
+      if (force) {
+        update.later = false;
+        if (!info.reachable) showToast(t("update_unreachable"), "warn");
+        else if (!info.available) showToast(t("update_none", { v: info.current }));
+      }
+      update.info = info;
+      renderUpdate();
+    } catch (_) { /* server restarting */ }
+  }
+
+  upd("updateLaterBtn").addEventListener("click", () => { update.later = true; renderUpdate(); });
+  upd("updateNewsBtn").addEventListener("click", () => { apiFetch("/api/update/page", { method: "POST" }).catch(() => {}); });
+  upd("checkUpdateBtn").addEventListener("click", () => checkUpdate(true));
+  upd("updateBtn").addEventListener("click", async () => {
+    try {
+      update.info = await apiFetch("/api/update/install", { method: "POST" });
+      renderUpdate();
+      while (update.info.phase === "downloading") {
+        await new Promise((ok) => setTimeout(ok, 400));
+        update.info = await apiFetch("/api/update?progress=true");
+        renderUpdate();
+      }
+      if (update.info.phase === "installing") disconnectLive();
+    } catch (_) { /* the program is closing */ }
+  });
+
   // Init
   applyTheme(localStorage.getItem(THEME_STORAGE_KEY) || "system");
   applyLanguage(state.lang, false);
   updateSessionControls();
   refreshStatus();
+  apiFetch("/api/update/result").then((r) => {
+    if (r.version) showToast(t(r.ok ? "update_done" : "update_not_done", { v: r.version }), r.ok ? "ok" : "warn", 9000);
+  }).catch(() => {});
+  window.setTimeout(() => checkUpdate(false), 3000);
+  window.setInterval(() => { if (!update.info || !["downloading", "installing"].includes(update.info.phase)) checkUpdate(false); }, 4 * 3600 * 1000);
   window.setInterval(async () => {
     if (document.hidden) return;
     try {
