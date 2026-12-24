@@ -1963,9 +1963,8 @@
   applyTheme(localStorage.getItem(THEME_STORAGE_KEY) || "system");
   applyLanguage(state.lang, false);
   updateSessionControls();
-  refreshStatus();
-  apiFetch("/api/update/result").then((r) => {
-    if (r.version) showToast(t(r.ok ? "update_done" : "update_not_done", { v: r.version }), r.ok ? "ok" : "warn", 9000);
+  refreshStatus().catch(() => {}).then(() => apiFetch("/api/update/result")).then((r) => {
+    if (r && r.version) showToast(t(r.ok ? "update_done" : "update_not_done", { v: r.version }), r.ok ? "ok" : "warn", 9000);
   }).catch(() => {});
   window.setTimeout(() => checkUpdate(false), 3000);
   window.setInterval(() => { if (!update.info || !["downloading", "installing"].includes(update.info.phase)) checkUpdate(false); }, 4 * 3600 * 1000);

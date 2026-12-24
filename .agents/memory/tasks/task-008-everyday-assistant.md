@@ -30,3 +30,7 @@ Status: DONE, da validare dall'utente su account veri | Updated: 2026-12-24
 - App installate di WhatsApp, Telegram e Teams: solo l'apertura per nome è verificata (trovate, non aperte).
 - `.msi` non firmato: avviso di SmartScreen.
 - Solo monitor primario; Mac e Android dopo la validazione.
+
+## Aggiornamenti (4.1.2)
+- `backend/updates.py`: chiede a GitHub l'ultima release (le bozze non compaiono), scarica solo su richiesta, confronta lo SHA-256 dichiarato da GitHub, chiude il programma e lascia a un processo PowerShell esterno l'installazione e la riapertura (un programma non può sostituire i propri file).
+- `installer/test_update.py`: aggiornamento reale da un `.msi` al successivo, solo su GitHub Actions, prima di ogni bozza. `LIVEGRAVITY_TEST_FEED` vale solo per 127.0.0.1.
