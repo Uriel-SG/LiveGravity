@@ -353,8 +353,7 @@ def _() -> Any:
     alone = subprocess.Popen(
         [sys.executable, "-m", "backend.banner_window_mac", "--capturable"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
-    alone.stdin.write(json.dumps({"ask": {"id": "x", "title": "t", "action": "a", "yes": "Sì", "no": "No", "seconds": 5}}) + "
-")
+    alone.stdin.write(json.dumps({"ask": {"id": "x", "title": "t", "action": "a", "yes": "Sì", "no": "No", "seconds": 5}}) + "\n")
     alone.stdin.flush()
     time.sleep(6)
     alive = alone.poll() is None

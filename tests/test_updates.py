@@ -31,6 +31,8 @@ def clean(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(updates, "_found", {})
     monkeypatch.setattr(updates, "_checked_at", 0.0)
     monkeypatch.setattr(updates, "FROZEN", True)
+    monkeypatch.setattr(updates, "PACKAGE", "-win64.msi")
+    monkeypatch.setattr(updates, "BY_ITSELF", True)
     updates.quit_now.clear()
 
 

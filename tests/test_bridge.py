@@ -23,7 +23,7 @@ def _unlocked_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _asked(bridge: LiveBridgeSession, call_id: str) -> None:
-    for _ in range(300):
+    for _ in range(1500):  # the first look at the screen is slow on a rented Mac
         if call_id in bridge.pending_approvals:
             return
         await asyncio.sleep(0.01)
@@ -379,7 +379,7 @@ def test_titlebar_close_guard_and_scroll_verification(monkeypatch: pytest.Monkey
 
 
 def test_shell_run_and_skills_crud(tmp_path: Path) -> None:
-    res = asyncio.run(shell.shell_run("Write-Output 'LIVEGRAVITY_SHELL_OK'", shell="powershell"))
+    res = asyncio.run(shell.shell_run("echo LIVEGRAVITY_SHELL_OK"))
     assert res["status"] == "ok"
     assert "LIVEGRAVITY_SHELL_OK" in res["stdout"]
 

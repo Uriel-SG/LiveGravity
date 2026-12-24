@@ -15,6 +15,7 @@ from backend import app_guides, assistant_tools, memory, reminders
 from backend.config import AppSettings
 from backend.live_bridge import LiveBridgeSession, build_live_config, build_tool_declarations
 from backend.tools import banner, browser_dom, desktop, files, spreadsheet, system, web, win32
+from backend.tools.mac.wording import NOT_HERE
 
 
 def smart() -> LiveBridgeSession:
@@ -145,7 +146,7 @@ def test_model_knows_the_date_and_every_tool_is_valid(monkeypatch: pytest.Monkey
     text = str(build_live_config(AppSettings(gemini_api_key="k", language="it")).system_instruction)
     assert str(datetime.now().year) in text and "Usa Outlook {per} lavoro" in text
     names = [d.name for d in build_tool_declarations()]
-    assert len(names) == len(set(names)) and assistant_tools.NAMES <= set(names)
+    assert len(names) == len(set(names)) and assistant_tools.NAMES - (NOT_HERE if win32.IS_MAC else set()) <= set(names)
     json.dumps([d.model_dump(mode="json", exclude_none=True) for d in assistant_tools.DECLARATIONS])
 
 

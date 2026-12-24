@@ -21,7 +21,10 @@ def test_data_stays_out_of_the_installed_program(monkeypatch: pytest.MonkeyPatch
     monkeypatch.delenv("LIVEGRAVITY_DATA", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(config, "FROZEN", True)
+    monkeypatch.setattr(config, "IS_MAC", False)
     assert config._data_dir() == tmp_path / "LiveGravity"
+    monkeypatch.setattr(config, "IS_MAC", True)
+    assert config._data_dir() == Path.home() / "Library" / "Application Support" / "LiveGravity"
     monkeypatch.setenv("LIVEGRAVITY_DATA", str(tmp_path / "other"))
     assert config._data_dir() == tmp_path / "other"
 

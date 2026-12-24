@@ -844,7 +844,7 @@ def _match_windows(query: str) -> list[dict[str, Any]]:
     # Chat programs put the name of the open chat in the title: "Telegram" is only the name of the program
     if win32.IS_MAC:  # there no title has it
         whole = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
-        return [w for w in win32.app_windows() if whole.search(norm_text(f"{w['app']} | {win32.process_name(w['hwnd'])}"))]
+        return [w for w in win32.app_windows() if whole.search(norm_text(f"{w.get('app', '')} | {win32.process_name(w['hwnd'])}"))]
     return [w for w in win32.app_windows() if norm_text(win32.process_name(w["hwnd"]).removesuffix(".exe")) == needle]
 
 

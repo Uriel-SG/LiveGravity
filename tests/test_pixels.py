@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -32,7 +34,7 @@ def test_codes_follow_the_shape_of_their_column() -> None:
 
 @pytest.mark.skipif(not pixels.available(), reason="Windows OCR not installed")
 def test_legacy_form_is_rebuilt_from_pixels() -> None:
-    font = ImageFont.truetype("segoeui.ttf", 16)
+    font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc" if sys.platform == "darwin" else "segoeui.ttf", 16)
     image = Image.new("RGB", (900, 420), "#ece9d8")
     draw = ImageDraw.Draw(image)
     draw.rectangle((20, 20, 780, 130), fill="white", outline="gray")

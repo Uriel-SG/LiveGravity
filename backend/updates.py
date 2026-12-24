@@ -38,6 +38,7 @@ def _package() -> str:
 
 
 PACKAGE = _package()
+BY_ITSELF = sys.platform == "win32"  # elsewhere the bar opens the download page
 quit_now = threading.Event()  # set when the program must close to let the installer replace its files
 
 _lock = threading.Lock()
@@ -94,7 +95,7 @@ def status() -> dict[str, Any]:
         "current": __version__,
         "available": _found.get("version", ""),
         "page": f"{RELEASES}/latest",
-        "automatic": FROZEN and sys.platform == "win32",  # a copy of the source is updated with git
+        "automatic": FROZEN and BY_ITSELF,  # a copy of the source is updated with git
         "installed": FROZEN,
         **_state,
     }
