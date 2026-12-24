@@ -84,8 +84,8 @@ def collect_window(hwnd: int, screen: Rect, include_text: bool = False) -> list[
         return []
     pid = int(info["kCGWindowOwnerPID"])
     browser = win32.is_browser_hwnd(hwnd)
-    ax.wake(pid, browser)
     window = ax.window_element(pid, hwnd)
+    ax.wake(pid, browser, window)
     if window is None:
         menu = _open_menu(rect) if info["kCGWindowLayer"] > 0 else None
         return _finish(ax.walk(menu, bounds), bounds, hwnd, include_text) if menu is not None else []

@@ -75,6 +75,8 @@ def foreground_hwnd() -> int:
 
 
 def window_title(hwnd: int) -> str:
+    if hwnd in (DOCK, DESKTOP):
+        return "Dock" if hwnd == DOCK else "Desktop"
     info = info_of(hwnd)
     if info is None:
         return ""

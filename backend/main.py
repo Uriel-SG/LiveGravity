@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any, Literal
@@ -63,6 +64,9 @@ class SkillSaveRequest(BaseModel):
     content: str
     mode: str = "hybrid"
     previous_slug: str = ""
+
+
+page_seen = {"at": 0.0}  # while a permission is missing the page asks every few seconds: it shows that it is still open
 
 
 class PermissionRequest(BaseModel):
@@ -283,6 +287,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     @app.get("/api/permissions")
     async def api_permissions() -> dict[str, Any]:
         """What macOS has not allowed yet; always empty elsewhere."""
+        page_seen["at"] = time.monotonic()
         if not win32.IS_MAC:
             return {"missing": []}
         from backend.tools.mac import ax, capture

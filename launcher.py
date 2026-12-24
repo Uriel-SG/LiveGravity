@@ -91,12 +91,17 @@ def _is_open(window: subprocess.Popen[bytes]) -> bool:
         return False
     if not IS_MAC:
         return True
-    from backend.tools.mac import windows
+    from backend.main import page_seen
+    from backend.tools.mac import ax, windows
 
     now = time.monotonic()
-    if any(w["kCGWindowOwnerPID"] == window.pid and w["kCGWindowBounds"]["Height"] > 150 for w in windows.listing(everything=True)):
+    if ax.allowed():
+        there = bool(ax.children(ax.application(window.pid), "AXWindows"))  # those in the Dock too
+    else:  # only what is on screen can be seen: a page in the Dock is known because it keeps asking for the permissions
+        there = now - page_seen["at"] < 8 or any(w["kCGWindowOwnerPID"] == window.pid for w in windows.listing())
+    if there:
         _seen[window.pid] = now
-    return now - _seen.setdefault(window.pid, now + 20) < 2  # it has 20 seconds to appear, then 2 to be missed
+    return now - _seen.setdefault(window.pid, now + 20) < 3  # it has 20 seconds to appear, then 3 to be missed
 
 
 _seen: dict[int, float] = {}

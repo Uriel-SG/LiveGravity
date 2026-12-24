@@ -179,6 +179,7 @@ def _() -> Any:
 @step("calculator by button names")
 def _() -> Any:
     opened = desktop.desktop_open_app_or_url("Calcolatrice")
+    system.arrange_window(win32.target_hwnd(), "top")  # on a small screen its last row is under the Dock
     listed = desktop.desktop_list_elements()
     names = [e["name"] for e in listed["elements"]]
     for name in ("7", "Multiply", "6", "Equals"):
@@ -448,10 +449,13 @@ def _() -> Any:
     time.sleep(6)
 
     async def visit() -> Any:
-        page = await browser_dom.dom_navigate("https://example.com", 9333)
+        page = await browser_dom.dom_navigate("https://www.iana.org/domains", 9333)
         assert page["status"] == "ok", page
         listed = await browser_dom.dom_list_elements("", 20, 9333)
-        return page.get("title"), listed["elements"][:2]
+        assert listed["elements"], listed
+        clicked = await browser_dom.dom_click("Overview", 9333)
+        await browser_dom.dom_navigate("https://example.com", 9333)
+        return page.get("title"), listed["elements"][:2], clicked["status"]
 
     return asyncio.run(visit())
 

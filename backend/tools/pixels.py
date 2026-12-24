@@ -200,6 +200,9 @@ def is_picture_only(hwnd: int, controls: list[dict[str, Any]]) -> bool:
     rect = win32.window_rect(hwnd)
     if rect is None or (rect[2] - rect[0]) * (rect[3] - rect[1]) < 60_000:
         return False
+    if win32.IS_MAC:  # title bars are thinner there, and the menu bar is not in the window
+        frame = {"menubar", "close", "minimize", "maximize"}
+        return not any(c["interactive"] and c.get("automation_id") not in frame for c in controls)
     return not any(c["interactive"] and c["rect"][1] - rect[1] > 60 for c in controls)
 
 

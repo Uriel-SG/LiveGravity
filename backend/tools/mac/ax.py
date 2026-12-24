@@ -152,8 +152,8 @@ def put(element: Any, name: str, value: Any) -> bool:
 # ------------------------------------------------------------------ controls
 
 
-def wake(pid: int, is_browser: bool) -> None:
-    """Chrome and the programs made with it describe their content only to those who ask for it."""
+def wake(pid: int, is_browser: bool, window: Any) -> None:
+    """Chrome and the programs made with it describe their content only to those who ask for it, and take a moment."""
     if pid in _woken:
         return
     _woken.add(pid)
@@ -161,8 +161,13 @@ def wake(pid: int, is_browser: bool) -> None:
     done = put(app, "AXManualAccessibility", True)
     if is_browser:
         done = put(app, "AXEnhancedUserInterface", True) or done
-    if done:
-        time.sleep(0.35)
+    until = time.monotonic() + (2.5 if done else 0)
+    while time.monotonic() < until:
+        time.sleep(0.15)
+        page = first(window, "AXWebArea") if window is not None else None
+        if page is not None and children(page):
+            time.sleep(0.15)
+            return
 
 
 def _text(value: Any) -> str:
