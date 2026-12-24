@@ -17,7 +17,7 @@ from urllib.parse import quote, urlencode
 
 from google.genai import types
 
-from backend.tools import browser_dom, desktop, grounding, system
+from backend.tools import browser_dom, desktop, grounding, system, win32
 from backend.tools.uia import norm_text
 
 MAX_LINK = 7500  # longer addresses are cut by Windows or by the site
@@ -163,6 +163,8 @@ def _with_zone(moment: datetime) -> str:
 
 def _local_zone() -> str:
     """Name Google Calendar understands, such as Europe/Rome."""
+    if win32.IS_MAC:
+        return os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]
     try:
         import winreg
 
@@ -262,6 +264,10 @@ _NEXT = {
 }
 
 
+def _open_link(link: str) -> None:
+    desktop.open_with_mac(link) if win32.IS_MAC else os.startfile(link)
+
+
 async def open_draft(kind: str, language: str = "en", port: int = browser_dom.DEFAULT_CDP_PORT, **details: Any) -> dict[str, Any]:
     link, summary = draft_link(kind, language=language, **details)
     if len(link) > MAX_LINK:
@@ -275,7 +281,7 @@ async def open_draft(kind: str, language: str = "en", port: int = browser_dom.DE
             names = {"mailto": ("outlook", "mail", "posta"), "whatsapp": ("whatsapp",), "tg": ("telegram",)}[link.split(":")[0]]
             if link.startswith(("whatsapp", "tg")) and system.find_app(names[0]) is None:
                 raise ValueError(f"{names[0].capitalize()} is not installed: use service='web'.")
-            opened = await asyncio.to_thread(desktop.launch, "app", names[0], lambda: os.startfile(link), names)
+            opened = await asyncio.to_thread(desktop.launch, "app", names[0], lambda: _open_link(link), names)
         return {**opened, **result}
     page = await browser_dom.dom_navigate(link, port)
     if page.get("status") != "ok":

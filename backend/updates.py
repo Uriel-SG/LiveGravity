@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -29,6 +30,14 @@ FOLDER = DATA_DIR / "cache" / "updates"
 FRESH_SECONDS = 3 * 3600
 MAX_BYTES = 400_000_000
 
+def _package() -> str:
+    """End of the name of the file made for this computer."""
+    if sys.platform != "darwin":
+        return "-win64.msi"
+    return "-macos-arm64.dmg" if platform.machine() == "arm64" else "-macos-intel.dmg"
+
+
+PACKAGE = _package()
 quit_now = threading.Event()  # set when the program must close to let the installer replace its files
 
 _lock = threading.Lock()
@@ -61,7 +70,7 @@ def read_release(release: dict[str, Any], origin: str) -> dict[str, Any]:
         return {}
     for asset in release.get("assets") or []:
         address, digest = str(asset.get("browser_download_url", "")), str(asset.get("digest") or "")
-        if address.startswith(origin) and address.endswith("-win64.msi") and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        if address.startswith(origin) and address.endswith(PACKAGE) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             return {"version": ".".join(map(str, version)), "url": address, "sha256": digest[7:], "size": int(asset.get("size") or 0)}
     return {}
 
@@ -85,7 +94,8 @@ def status() -> dict[str, Any]:
         "current": __version__,
         "available": _found.get("version", ""),
         "page": f"{RELEASES}/latest",
-        "automatic": FROZEN,  # a copy of the source is updated with git
+        "automatic": FROZEN and sys.platform == "win32",  # a copy of the source is updated with git
+        "installed": FROZEN,
         **_state,
     }
 
@@ -165,7 +175,7 @@ def _update(found: dict[str, Any]) -> None:
 
 def install() -> dict[str, Any]:
     with _lock:
-        if not FROZEN or not _found or _state["phase"] in {"downloading", "installing"}:
+        if not status()["automatic"] or not _found or _state["phase"] in {"downloading", "installing"}:
             return status()
         _state.clear()
         _state.update(phase="downloading", percent=0)

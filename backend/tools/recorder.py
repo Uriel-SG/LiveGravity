@@ -251,7 +251,7 @@ class SkillRecorder:
         with self._lock:
             if self._running:
                 return {"status": "already_recording", **self.status()}
-            if not win32.IS_WINDOWS:
+            if not win32.IS_WINDOWS and not win32.IS_MAC:
                 return {"status": "unsupported", **self.status()}
             self._reset((goal or "").strip())
             self._queue = queue.Queue()
@@ -335,7 +335,7 @@ class SkillRecorder:
             if win32.is_console_window(win32.foreground_hwnd()):
                 return
             self._look_at_typing(when)
-            editing = data[0] == "ctrl" and data[-1] in {"a", "c", "v", "x", "z"}  # still working on the same field
+            editing = data[0] == desktop.MAIN_KEY and data[-1] in {"a", "c", "v", "x", "z"}  # still working on the same field
             if not editing and (len(data) > 1 or data[-1] in {"enter", "tab", "esc"}):
                 self._flush_field()
             self._add(when, "hotkey", keys=data, window=desktop.get_active_window_title()[:120])
@@ -607,3 +607,7 @@ def recording_to_skill(
         "body": body,
         "warning": warning,
     }
+
+
+if win32.IS_MAC:
+    from backend.tools.mac.hooks import InputHooks as _InputHooks

@@ -17,6 +17,9 @@ from backend.journal import Journal
 from backend.prompts import SYSTEM_INSTRUCTIONS
 from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, recording, shell, skills, som, system, web, win32
 from backend.tools.antigravity import AntigravityRunner
+
+if win32.IS_MAC:
+    from backend.tools.mac import menus, wording
 from backend.verification import (
     MAX_CORRECTIONS,
     MAX_REFUSED,
@@ -67,6 +70,7 @@ SCREEN_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "word_edit",
     "office_command",
     "voice_message",
+    "app_menu",
 } | assistant_tools.SCREEN_TOOLS
 ALL_MUTATING_TOOLS: set[str] = (SCREEN_TOOLS - {"dom_switch_tab"}) | {"antigravity_run_task", "shell_run", "skill_save", "skill_delete"} | assistant_tools.MUTATING_TOOLS
 
@@ -107,6 +111,7 @@ FOCUS_TOOLS: set[str] = {
     "desktop_select_text",
     "office_command",
     "voice_message",
+    "app_menu",
 }
 # Window tools are a poor substitute on a page that the browser bridge can drive.
 WEB_REDIRECTED_TOOLS: set[str] = {"desktop_list_elements", "desktop_som_snapshot", "desktop_click_element"}
@@ -139,6 +144,12 @@ _COMMIT_HOTKEYS: tuple[frozenset[str], ...] = (
     frozenset({"ctrl", "s"}),
     frozenset({"ctrl", "enter"}),
     frozenset({"shift", "delete"}),
+    # On a Mac
+    frozenset({"cmd", "s"}),
+    frozenset({"cmd", "enter"}),
+    frozenset({"cmd", "q"}),
+    frozenset({"cmd", "delete"}),
+    frozenset({"cmd", "backspace"}),
 )
 
 
@@ -168,7 +179,7 @@ def _int(value: Any, default: int = 0) -> int:
         return default
 
 def build_tool_declarations() -> list[types.FunctionDeclaration]:
-    return [
+    tools = [
         types.FunctionDeclaration(
             name="desktop_get_info",
             description="Legge risoluzione del monitor primario, posizione attuale del cursore (pixel e 0..1000) e titolo della finestra attiva.",
@@ -722,10 +733,13 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
         ),
         *assistant_tools.DECLARATIONS,
     ]
+    return wording.declarations(tools) if win32.IS_MAC else tools
 
 
 def build_live_config(settings: AppSettings, resume_handle: str | None = None) -> types.LiveConnectConfig:
     template = SYSTEM_INSTRUCTIONS.get(settings.language, SYSTEM_INSTRUCTIONS["en"])
+    if win32.IS_MAC:
+        template = wording.prompt(template, settings.language)
     instruction = template.format(
         skills_index=skills.format_skills_index_for_prompt(),
         memory=memory.for_prompt(),
@@ -839,6 +853,8 @@ class LiveBridgeSession:
     ) -> bool:
         if self.safety_mode == "auto":
             return False
+        if tool_name == "app_menu" and (args or {}).get("action") != "choose":
+            return False
         if self.safety_mode == "confirm":
             return tool_name in ALL_MUTATING_TOOLS
         # "smart" selective mode: auto-run reversible UI/form actions, confirm high-impact or commit/destructive clicks
@@ -847,6 +863,8 @@ class LiveBridgeSession:
         if tool_name not in ALL_MUTATING_TOOLS:
             return False
         args = args or {}
+        if tool_name == "app_menu":
+            return args.get("action") == "choose" and bool(_COMMIT_RE.search(str(args.get("command") or "")))
         if tool_name in assistant_tools.NAMES:
             return assistant_tools.needs_approval(tool_name, args)
         if self._sends_message(tool_name, args):
@@ -923,7 +941,9 @@ class LiveBridgeSession:
             if isinstance(step, dict) and "click" in str(step.get("action")):
                 mark = som.get_som_mark(_int(step.get("mark_id"))) or {}
                 labels += [step.get("target"), mark.get("name"), browser_dom.label_for(step.get("target", ""))]
-        is_click = "click" in tool_name or tool_name == "desktop_run_sequence"
+        if tool_name == "app_menu":
+            labels.append(args.get("command"))
+        is_click = "click" in tool_name or tool_name in {"desktop_run_sequence", "app_menu"}
         return is_click and any(isinstance(v, str) and _DESTRUCTIVE_RE.search(v) for v in labels)
 
     @staticmethod
@@ -1298,6 +1318,10 @@ class LiveBridgeSession:
             return await asyncio.to_thread(office.word_read, _int(args.get("start"), 1), _int(args.get("count"), 40))
         if name in {"word_format", "word_edit", "office_command"}:
             return await asyncio.to_thread(lambda: getattr(office, name)(**args))
+        if name == "app_menu" and win32.IS_MAC:
+            return await asyncio.to_thread(
+                menus.app_menu, str(args.get("action") or "list"), str(args.get("command") or ""), str(args.get("filter_text") or "")
+            )
         if name == "desktop_list_windows":
             return await asyncio.to_thread(desktop.desktop_list_windows, args.get("filter_text", ""))
         if name == "desktop_focus_window":
@@ -1498,7 +1522,7 @@ class LiveBridgeSession:
         if name not in UNQUEUED_TOOLS and name not in assistant_tools.WORK_WHEN_LOCKED and name != "shell_run" and win32.is_session_locked():
             return "error", {
                 "status": "error",
-                "error": "The PC is locked, or Windows is asking for an administrator's permission: mouse, keyboard and screen are unavailable "
+                "error": "The computer is locked, or it is asking for an administrator's permission: mouse, keyboard and screen are unavailable "
                 "until the user deals with it in person. Tell the user.",
             }
         if self._recording == "assistant" and name not in UNQUEUED_TOOLS:

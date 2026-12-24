@@ -18,7 +18,7 @@
       welcome_open: "Open AI Studio",
       welcome_step2: "Press <strong>Create API key</strong>, then <strong>copy</strong> the key shown.",
       welcome_step3: "Paste it here:",
-      welcome_privacy: "The key stays on this PC, in LiveGravity's settings file, and is sent only to Google. The free plan has daily limits: when a model runs out, another takes over by itself.",
+      welcome_privacy: "The key stays on this computer, in LiveGravity's settings file, and is sent only to Google. The free plan has daily limits: when a model runs out, another takes over by itself.",
       welcome_save: "Check and continue",
       welcome_checking: "Checking...",
       welcome_err_format: "This does not look like a key: copy the whole of it, without spaces.",
@@ -42,6 +42,10 @@
       model_auto: "Automatic (recommended)",
       key_help: 'Free key in one minute: open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, sign in with Google, press "Create API key", copy it here.',
       toast_reminder: "Reminder: {text}",
+      permission_open: "Open settings",
+      permission_accessibility: "To use mouse and keyboard, LiveGravity needs your permission: switch it on in Privacy & Security > Accessibility.",
+      permission_screen: "To see the screen, LiveGravity needs your permission: switch it on in Privacy & Security > Screen & System Audio Recording, then close and reopen LiveGravity.",
+      update_found_download: "LiveGravity {v} is available: download it from \"What's new\".",
       update_now: "Update",
       update_news: "What's new",
       update_later: "Later",
@@ -89,7 +93,7 @@
       skill_delete: "Delete",
       skill_save_btn: "Save SKILL.md",
       skills_empty: "No skills yet. Record one or click + New.",
-      toast_rec_started: "Recording started — perform the task on Windows, then click Stop & Generate.",
+      toast_rec_started: "Recording started — perform the task in another window, then click Stop & Generate.",
       toast_rec_saved: "Skill learned and saved: {name}",
       toast_skill_saved: "Skill saved: {name}",
       toast_skill_deleted: "Skill deleted.",
@@ -185,7 +189,7 @@
       welcome_open: "Apri AI Studio",
       welcome_step2: "Premi <strong>Crea chiave API</strong> (Create API key), poi <strong>copia</strong> la chiave mostrata.",
       welcome_step3: "Incollala qui:",
-      welcome_privacy: "La chiave resta su questo PC, nel file di impostazioni di LiveGravity, e viene inviata solo a Google. Il piano gratuito ha limiti giornalieri: quando un modello li finisce, ne subentra da solo un altro.",
+      welcome_privacy: "La chiave resta su questo computer, nel file di impostazioni di LiveGravity, e viene inviata solo a Google. Il piano gratuito ha limiti giornalieri: quando un modello li finisce, ne subentra da solo un altro.",
       welcome_save: "Verifica e continua",
       welcome_checking: "Verifico...",
       welcome_err_format: "Non sembra una chiave: copiala per intero, senza spazi.",
@@ -209,6 +213,10 @@
       model_auto: "Automatico (consigliato)",
       key_help: 'Chiave gratuita in un minuto: apri <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, accedi con Google, premi «Crea chiave API» e copiala qui.',
       toast_reminder: "Promemoria: {text}",
+      permission_open: "Apri impostazioni",
+      permission_accessibility: "Per usare mouse e tastiera LiveGravity ha bisogno del tuo permesso: attivalo in Privacy e sicurezza > Accessibilità.",
+      permission_screen: "Per vedere lo schermo LiveGravity ha bisogno del tuo permesso: attivalo in Privacy e sicurezza > Registrazione schermo e audio di sistema, poi chiudi e riapri LiveGravity.",
+      update_found_download: "È disponibile LiveGravity {v}: scaricalo da «Novità».",
       update_now: "Aggiorna",
       update_news: "Novità",
       update_later: "Più tardi",
@@ -256,7 +264,7 @@
       skill_delete: "Elimina",
       skill_save_btn: "Salva SKILL.md",
       skills_empty: "Nessuna skill salvata. Registrala o premi + Nuova.",
-      toast_rec_started: "Registrazione avviata — esegui l'attività su Windows, poi premi Stop & Genera.",
+      toast_rec_started: "Registrazione avviata — esegui l'attività in un'altra finestra, poi premi Stop & Genera.",
       toast_rec_saved: "Skill appresa e salvata: {name}",
       toast_skill_saved: "Skill salvata: {name}",
       toast_skill_deleted: "Skill eliminata.",
@@ -1969,6 +1977,20 @@
   upd("updateLaterBtn").addEventListener("click", () => { update.later = true; renderUpdate(); });
   upd("updateNewsBtn").addEventListener("click", () => { apiFetch("/api/update/page", { method: "POST" }).catch(() => {}); });
   upd("checkUpdateBtn").addEventListener("click", () => checkUpdate(true));
+  // macOS lets a program see the screen and use the mouse only after the user has switched it on
+  async function checkPermissions() {
+    try {
+      const { missing } = await apiFetch("/api/permissions");
+      const bar = document.getElementById("permissionBar");
+      bar.hidden = !missing.length;
+      if (!missing.length) return;
+      document.getElementById("permissionText").textContent = t(`permission_${missing[0]}`);
+      document.getElementById("permissionBtn").onclick = () => apiFetch("/api/permissions", { method: "POST", body: JSON.stringify({ what: missing[0] }) });
+      window.setTimeout(checkPermissions, 2500);
+    } catch (_) { /* the server is closing */ }
+  }
+  checkPermissions();
+
   upd("updateBtn").addEventListener("click", async () => {
     try {
       update.info = await apiFetch("/api/update/install", { method: "POST" });

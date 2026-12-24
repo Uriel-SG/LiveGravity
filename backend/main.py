@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import webbrowser
 from pathlib import Path
 from typing import Any, Literal
@@ -63,6 +62,10 @@ class SkillSaveRequest(BaseModel):
     content: str
     mode: str = "hybrid"
     previous_slug: str = ""
+
+
+class PermissionRequest(BaseModel):
+    what: Literal["accessibility", "screen"]
 
 
 class RecordStartRequest(BaseModel):
@@ -276,6 +279,28 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
         await asyncio.to_thread(webbrowser.open, f"{updates.RELEASES}/latest")
         return {"status": "ok"}
 
+    @app.get("/api/permissions")
+    async def api_permissions() -> dict[str, Any]:
+        """What macOS has not allowed yet; always empty elsewhere."""
+        if not win32.IS_MAC:
+            return {"missing": []}
+        from backend.tools.mac import ax, capture
+
+        allowed = await asyncio.to_thread(lambda: {"accessibility": ax.allowed(), "screen": capture.allowed()})
+        return {"missing": [what for what, yes in allowed.items() if not yes]}
+
+    @app.post("/api/permissions")
+    async def api_ask_permission(payload: PermissionRequest) -> dict[str, Any]:
+        if win32.IS_MAC:
+            from backend.tools.mac import ax, capture, system
+
+            def ask() -> None:
+                (ax if payload.what == "accessibility" else capture).ask()  # the first time macOS adds us to its list
+                system.open_settings(f"{payload.what}_privacy")
+
+            await asyncio.to_thread(ask)
+        return await api_permissions()
+
     @app.get("/api/memory")
     async def api_memory() -> dict[str, Any]:
         return {"notes": memory.notes()}
@@ -288,7 +313,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     async def api_open_folder(payload: OpenFolderRequest) -> dict[str, Any]:
         folder = {"logs": LOGS_DIR, "data": DATA_DIR, "extension": PROJECT_ROOT / "extension"}[payload.what]
         folder.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(folder))
+        desktop._shell_open(folder)
         return {"status": "ok", "folder": str(folder)}
 
     @app.get("/api/skills")

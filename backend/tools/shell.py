@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import signal
 import subprocess
 import tempfile
 import time
@@ -21,9 +23,23 @@ def _clip(text: str) -> str:
     return text[:MAX_OUTPUT_CHARS] + ("\n...[truncated]" if len(text) > MAX_OUTPUT_CHARS else "")
 
 
+def _environment() -> dict[str, str] | None:
+    """A program opened from the Finder does not have the user's language nor the folders where Homebrew installs."""
+    if not win32.IS_MAC:
+        return None
+    path = os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    extra = [p for p in ("/opt/homebrew/bin", "/usr/local/bin") if p not in path]
+    return {**os.environ, "PATH": ":".join([*extra, path]), "LC_CTYPE": "UTF-8"}
+
+
 def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
     """Killing only the shell would leave alive the program it started."""
-    if proc.poll() is None:
+    if proc.poll() is None and win32.IS_MAC:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # it was started in a group of its own
+        except ProcessLookupError:
+            pass
+    elif proc.poll() is None:
         subprocess.run(
             ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
             capture_output=True,
@@ -50,7 +66,9 @@ async def shell_run(
         raise ValueError("command must not be empty.")
 
     sh = (shell or "powershell").strip().lower()
-    if sh not in {"powershell", "cmd"}:
+    if win32.IS_MAC:
+        sh = "bash" if sh == "bash" else "zsh"
+    elif sh not in {"powershell", "cmd"}:
         raise ValueError("shell must be 'powershell' or 'cmd'.")
 
     timeout = max(3, min(120, int(timeout_sec)))
@@ -62,7 +80,9 @@ async def shell_run(
         cwd = str(p)
 
     line: str | list[str]
-    if sh == "powershell":
+    if win32.IS_MAC:
+        line = [f"/bin/{sh}", "-c", clean_cmd]
+    elif sh == "powershell":
         # Windows PowerShell answers in the OEM code page by default, which garbles accents.
         utf8 = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
         line = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", utf8 + clean_cmd]
@@ -78,8 +98,10 @@ async def shell_run(
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=err,
-            cwd=cwd,
+            cwd=cwd or (str(Path.home()) if win32.IS_MAC else None),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            start_new_session=win32.IS_MAC,
+            env=_environment(),
         )
         started = time.monotonic()
         next_look = started + 0.6
@@ -91,7 +113,7 @@ async def shell_run(
                     return {
                         "status": "error",
                         "error": f"Command timed out after {timeout}s and was stopped, with everything it had started. "
-                        "Start programs that must stay open with Start-Process.",
+                        + ("Open programs with 'open -a Name'." if win32.IS_MAC else "Start programs that must stay open with Start-Process."),
                         "shell": sh,
                         "command": clean_cmd,
                         "stdout": _clip(_read(out)),
@@ -108,7 +130,7 @@ async def shell_run(
                             "windows": [{"title": w["title"], "pid": w["pid"]} for w in opened],
                             "stdout": _clip(_read(out)),
                             "note": "The program is open and now in front; it goes on until its window is closed. To answer it, "
-                            "click its button with desktop_click_element. To stop it: Stop-Process -Id <pid>, never by name "
+                            "click its button with desktop_click_element. To stop it: " + ("kill <pid>" if win32.IS_MAC else "Stop-Process -Id <pid>") + ", never by name "
                             "(LiveGravity itself runs on Python).",
                         }
                 await asyncio.sleep(0.03)

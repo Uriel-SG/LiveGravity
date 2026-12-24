@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from backend import __version__
-from backend.config import DATA_DIR, FROZEN, PROJECT_ROOT
+from backend.config import DATA_DIR, FROZEN, IS_MAC, PROJECT_ROOT
 
 
 def _ocr() -> str:
@@ -76,6 +76,10 @@ def _banner() -> str:
 
 
 def _office() -> str:
+    if IS_MAC:
+        from backend.tools.mac import menus
+
+        return f"driven from the menus: {menus.app_menu('list')['status']}"
     import winreg
 
     from backend.tools import slides, spreadsheet  # noqa: F401 - they must be importable

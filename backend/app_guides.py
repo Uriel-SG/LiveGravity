@@ -7,6 +7,7 @@ version: the notes say how to get there and what to check, not where to click bl
 from __future__ import annotations
 
 import re
+import sys
 
 _CHAT_RULE = (
     "Two contacts may have similar names: open the exact one, then read the name at the TOP of the chat before writing. Several matches: "
@@ -99,7 +100,7 @@ def guide_for(*clues: str, known: set[str] | None = None) -> str:
                 if key in known:
                     return ""
                 known.add(key)
-            return note
+            return note.replace("Ctrl+", "Cmd+") if sys.platform == "darwin" else note
     return ""
 
 

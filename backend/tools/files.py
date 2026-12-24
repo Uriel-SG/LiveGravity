@@ -64,7 +64,7 @@ def known_folder(name: str) -> Path:
             path = Path(out.value)
             ctypes.windll.ole32.CoTaskMemFree(out)
             return path
-    return Path.home() / key.capitalize()
+    return Path.home() / ("Movies" if win32.IS_MAC and key == "videos" else key.capitalize())
 
 
 def resolve_folder(folder: str) -> Path:
@@ -339,3 +339,9 @@ def _confirm_replace(box: int) -> None:
 
             pyautogui.click(control["x_px"], control["y_px"])
             return
+
+
+if win32.IS_MAC:
+    from backend.tools.mac import files as _mac
+
+    _indexed, file_dialog = _mac.indexed, _mac.file_dialog

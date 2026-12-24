@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 HOST = "127.0.0.1"
+IS_MAC = sys.platform == "darwin"
 
 
 def _answers(port: int) -> str:
@@ -34,6 +35,10 @@ def _answers(port: int) -> str:
 
 
 def _tell(text: str) -> None:
+    if IS_MAC:
+        said = text.replace("\\", "").replace('"', "'")
+        subprocess.run(["/usr/bin/osascript", "-e", f'display dialog "{said}" with title "LiveGravity" buttons {{"OK"}}'], check=False)
+        return
     import ctypes
 
     ctypes.windll.user32.MessageBoxW(None, text, "LiveGravity", 0x40)
@@ -41,6 +46,13 @@ def _tell(text: str) -> None:
 
 def _browser() -> str:
     """Chrome if there is one, otherwise Edge, which every Windows has."""
+    if IS_MAC:
+        for name in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"):
+            for folder in (Path("/Applications"), Path.home() / "Applications"):
+                program = folder / f"{name}.app" / "Contents" / "MacOS" / name
+                if program.is_file():
+                    return str(program)
+        return ""
     import winreg
 
     for name in ("chrome.exe", "msedge.exe"):
@@ -72,8 +84,32 @@ def _open_window(port: int, profile: Path) -> subprocess.Popen[bytes] | None:
     return subprocess.Popen([exe, *options])
 
 
+def _is_open(window: subprocess.Popen[bytes]) -> bool:
+    """On a Mac a browser stays alive after its last window is closed: what counts there is the window."""
+    if window.poll() is not None:
+        return False
+    if not IS_MAC:
+        return True
+    from backend.tools.mac import windows
+
+    now = time.monotonic()
+    if any(w["kCGWindowOwnerPID"] == window.pid and w["kCGWindowBounds"]["Height"] > 150 for w in windows.listing(everything=True)):
+        _seen[window.pid] = now
+    return now - _seen.setdefault(window.pid, now + 20) < 2  # it has 20 seconds to appear, then 2 to be missed
+
+
+_seen: dict[int, float] = {}
+
+
 def _close_window(window: subprocess.Popen[bytes]) -> None:
     """As if the user had closed it, so that the browser keeps the microphone permission and does not report a crash."""
+    if IS_MAC:
+        window.terminate()  # Chrome treats it as an ordinary exit
+        try:
+            window.wait(timeout=6)
+        except subprocess.TimeoutExpired:
+            window.kill()
+        return
     import ctypes
 
     from backend.tools import win32
@@ -101,7 +137,7 @@ def _keep_program_folder_clean() -> None:
     program leaves nothing behind."""
     from backend.config import DATA_DIR, FROZEN
 
-    if not FROZEN:
+    if not FROZEN or IS_MAC:
         return
     sys.dont_write_bytecode = True
     folder = DATA_DIR / "cache" / "comtypes"
@@ -165,9 +201,15 @@ def main() -> None:
 
     from backend import updates
 
+    if IS_MAC:
+        from backend.tools.mac import ax, capture
+
+        for permission in (ax, capture):
+            if not permission.allowed():
+                permission.ask()  # macOS asks only once; from then on the page tells what is missing
     window = _open_window(settings.port, profile)
     # Opened as a tab of the default browser there is no window to wait for: the server lives until Windows closes it
-    while (window.poll() is None if window else worker.is_alive()) and not updates.quit_now.wait(0.4):
+    while (_is_open(window) if window else worker.is_alive()) and not updates.quit_now.wait(0.4):
         pass
     if window and window.poll() is None:
         _close_window(window)

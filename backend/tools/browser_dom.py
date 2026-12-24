@@ -397,6 +397,8 @@ def launch_debug_browser(port: int = DEFAULT_CDP_PORT, start_url: str = "") -> d
     candidates = [
         shutil.which("chrome"),
         shutil.which("msedge"),
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -406,7 +408,8 @@ def launch_debug_browser(port: int = DEFAULT_CDP_PORT, start_url: str = "") -> d
     if not exe:
         return {"status": "error", "error": "Chrome or Edge executable not found."}
 
-    profile_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LiveGravity-CDP-Profile"
+    home = Path.home() / "Library" / "Application Support" if win32.IS_MAC else Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
+    profile_dir = home / "LiveGravity-CDP-Profile"
     profile_dir.mkdir(parents=True, exist_ok=True)
     args = [
         exe,

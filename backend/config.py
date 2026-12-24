@@ -11,7 +11,11 @@ from dotenv import dotenv_values, set_key
 from pydantic import BaseModel, Field
 
 FROZEN = bool(getattr(sys, "frozen", False))  # installed copy: one program with its own Python inside
-PROJECT_ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+IS_MAC = sys.platform == "darwin"
+if not FROZEN:
+    PROJECT_ROOT = Path(__file__).resolve().parent.parent
+else:  # on a Mac the files stand inside LiveGravity.app, not next to the program
+    PROJECT_ROOT = Path(getattr(sys, "_MEIPASS", "") or Path(sys.executable).resolve().parent)
 
 
 def _data_dir() -> Path:
@@ -20,6 +24,8 @@ def _data_dir() -> Path:
     chosen = os.environ.get("LIVEGRAVITY_DATA", "").strip()
     if chosen:
         return Path(chosen)
+    if FROZEN and IS_MAC:
+        return Path.home() / "Library" / "Application Support" / "LiveGravity"
     if FROZEN:
         return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LiveGravity"
     return PROJECT_ROOT
@@ -34,8 +40,12 @@ def module_command(module: str) -> list[str]:
 
 
 def system_language() -> str:
-    """Used until the user chooses: the language of Windows when we speak it, otherwise English."""
+    """Used until the user chooses: the language of the computer when we speak it, otherwise English."""
     try:
+        if IS_MAC:
+            from Foundation import NSLocale
+
+            return "it" if str(NSLocale.preferredLanguages()[0]).lower().startswith("it") else "en"
         import ctypes
 
         code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
@@ -194,7 +204,7 @@ def find_agy_path() -> str | None:
     found = shutil.which("agy")
     if found:
         return found
-    fallback = Path.home() / "AppData" / "Local" / "agy" / "bin" / "agy.exe"
+    fallback = Path.home() / (".local/bin/agy" if IS_MAC else "AppData/Local/agy/bin/agy.exe")
     if fallback.exists():
         return str(fallback)
     return None

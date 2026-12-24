@@ -62,6 +62,11 @@ _APP_NAMES: tuple[frozenset[str], ...] = tuple(
         "gestione attivita|task manager", "pannello di controllo|control panel", "visualizzatore eventi|event viewer",
         "word|microsoft word", "excel|microsoft excel", "powerpoint|microsoft powerpoint|power point", "telegram|telegram desktop",
         "whatsapp|whatsapp desktop",
+        # On a Mac
+        "impostazioni|settings|system settings|impostazioni di sistema|preferenze di sistema|system preferences", "note|notes",
+        "blocco note|notepad|textedit", "finder|esplora file|file explorer|esplora risorse", "promemoria|reminders", "anteprima|preview",
+        "monitoraggio attivita|activity monitor|gestione attivita|task manager", "terminale|terminal", "messaggi|messages", "musica|music",
+        "contatti|contacts", "libri|books", "comandi rapidi|shortcuts", "borsa|stocks", "casa|home", "schermo|screen sharing|condivisione schermo",
     )
 )  # fmt: skip
 _apps: list[tuple[str, str]] = []
@@ -74,6 +79,9 @@ def installed_apps(refresh: bool = False) -> list[tuple[str, str]]:
     global _apps_read_at
     with _apps_lock:
         if _apps and not refresh:
+            return list(_apps)
+        if win32.IS_MAC:
+            _apps[:], _apps_read_at = _mac.installed_apps(), time.monotonic()
             return list(_apps)
         with com() as comtypes:
             shell = comtypes.client.CreateObject("Shell.Application", dynamic=True)
@@ -116,6 +124,9 @@ def find_app(name: str) -> tuple[str, str] | None:
 
 
 def start_app(app_id: str) -> None:
+    if win32.IS_MAC:
+        _mac.open_with_mac(app_id)
+        return
     os.startfile(f"shell:AppsFolder\\{app_id}")
 
 
@@ -322,6 +333,8 @@ def system_control(action: str, value: int | None = None, page: str = "") -> dic
     if act == "brightness":
         return _brightness(number)
     if act in _MEDIA_KEYS:
+        if win32.IS_MAC:
+            return _mac.media(act)
         for flags in (0x1, 0x3):  # extended key down, then up
             ctypes.windll.user32.keybd_event(_MEDIA_KEYS[act], 0, flags, 0)
         return {"status": "ok", "sent": act, "note": "The key was sent to the player: whether something plays depends on it."}
@@ -330,6 +343,8 @@ def system_control(action: str, value: int | None = None, page: str = "") -> dic
     if act == "screenshot":
         return _screenshot()
     if act == "show_desktop":
+        if win32.IS_MAC:
+            return _mac.show_desktop()
         with com() as comtypes:
             comtypes.client.CreateObject("Shell.Application", dynamic=True).MinimizeAll()
         return {"status": "ok"}
@@ -339,6 +354,8 @@ def system_control(action: str, value: int | None = None, page: str = "") -> dic
         key = norm_text(page).replace(" ", "_") or "home"
         if key not in SETTINGS_PAGES:
             raise ValueError(f"Unknown settings page. Available: {', '.join(SETTINGS_PAGES)}.")
+        if win32.IS_MAC:
+            return desktop.launch("settings", key, lambda: _mac.open_settings(key), ("System Settings", "Impostazioni di Sistema"))
         uri = f"ms-settings:{SETTINGS_PAGES[key]}"
         return desktop.launch("settings", key, lambda: os.startfile(uri), ("Impostazioni", "Settings"))
     raise ValueError(f"Unknown action. Available: {', '.join(SYSTEM_ACTIONS)}.")
@@ -502,6 +519,10 @@ def find_problems(facts: dict[str, Any], language: str = "en") -> list[str]:
     battery = facts.get("battery") or {}
     if (battery.get("capacity_left_percent") or 100) < 60:
         add(f"La batteria tiene solo il {battery['capacity_left_percent']}% della carica originale.", f"The battery holds only {battery['capacity_left_percent']}% of its original charge.")
+    if facts.get("updates_waiting"):
+        add(f"Aggiornamenti di macOS da installare: {facts['updates_waiting']}.", f"macOS updates to install: {facts['updates_waiting']}.")
+    if facts.get("disk_not_encrypted"):
+        add("FileVault è spento: chi prende il Mac può leggere i dati.", "FileVault is off: whoever takes the Mac can read the data.")
     if facts.get("restart_pending"):
         add("Windows aspetta un riavvio per finire gli aggiornamenti.", "Windows is waiting for a restart to finish updating.")
     if (facts.get("last_update_days") or 0) > 45:
@@ -513,7 +534,8 @@ def find_problems(facts: dict[str, Any], language: str = "en") -> list[str]:
         add("Nessun dispositivo audio funzionante.", "No working audio device.")
     if (facts.get("uptime_hours") or 0) > 24 * 14:
         days = round(facts["uptime_hours"] / 24)
-        add(f"Il PC è acceso da {days} giorni: un riavvio può aiutare.", f"The PC has been on for {days} days: a restart may help.")
+        what = "Mac" if win32.IS_MAC else "PC"
+        add(f"Il {what} è acceso da {days} giorni: un riavvio può aiutare.", f"The {what} has been on for {days} days: a restart may help.")
     return out
 
 
@@ -521,7 +543,7 @@ def pc_check(language: str = "en") -> dict[str, Any]:
     """Reads only, changes nothing."""
     with ThreadPoolExecutor(max_workers=len(_CHECK_SCRIPTS) + 1) as pool:
         network = pool.submit(_network_check)
-        parts = list(pool.map(_run_check, _CHECK_SCRIPTS))
+        parts = [_mac.check_facts()] if win32.IS_MAC else list(pool.map(_run_check, _CHECK_SCRIPTS))
     facts: dict[str, Any] = {k: v for part in parts for k, v in part.items()}
     if not facts:
         return {"status": "error", "error": "Windows did not return the diagnostic data."}
@@ -541,3 +563,10 @@ def pc_check(language: str = "en") -> dict[str, Any]:
 def user_folder(path: str | Path) -> str:
     """Path without the account name, to be read aloud."""
     return str(path).replace(str(Path.home()), "~")
+
+
+if win32.IS_MAC:
+    from backend.tools.mac import system as _mac
+
+    _volume, _brightness, _theme, microphone_level = _mac.volume, _mac.brightness, _mac.theme, _mac.microphone_level
+    MicrophoneMeter, SETTINGS_PAGES, arrange_window = _mac.MicrophoneMeter, _mac.SETTINGS_PAGES, _mac.arrange_window

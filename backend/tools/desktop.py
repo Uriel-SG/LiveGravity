@@ -26,9 +26,16 @@ if sys.platform == "win32":
 
 import cv2
 import numpy as np
-import pyautogui
-import pyperclip
 from PIL import Image, ImageChops, ImageDraw, ImageGrab, ImageStat
+
+if sys.platform == "darwin":
+    from backend.tools.mac import capture
+    from backend.tools.mac import clipboard as pyperclip
+    from backend.tools.mac import pointer as pyautogui
+    from backend.tools.mac.system import open_with_mac
+else:
+    import pyautogui
+    import pyperclip
 
 from backend.tools import office, pixels, system, uia, win32
 from backend.tools.uia import auto, norm_text
@@ -36,6 +43,9 @@ from backend.tools.uia import auto, norm_text
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.01
 
+
+# The key that makes a shortcut: the others think in "ctrl", a Mac in "cmd".
+MAIN_KEY = "cmd" if win32.IS_MAC else "ctrl"
 
 SAFE_WINDOWS_APPS: dict[str, str] = {
     "notepad": "notepad.exe",
@@ -75,6 +85,26 @@ KEY_ALIASES: dict[str, str] = {
     "pgdn": "pagedown",
     "spacebar": "space",
 }
+if win32.IS_MAC:
+    SAFE_WINDOWS_APPS = {}
+    KEY_ALIASES.update(windows="cmd", super="cmd", meta="cmd", win="cmd", command="cmd", option="alt", opt="alt")
+    # There these are typed with ctrl: Ctrl+C stops a program, Cmd+C copies
+    _TERMINALS = {"terminal", "iterm", "iterm2", "warp", "ghostty", "kitty", "alacritty"}
+    _MAC_SHORTCUTS = {
+        ("cmd", "l"): ["ctrl", "cmd", "q"], ("alt", "tab"): ["cmd", "tab"], ("alt", "f4"): ["cmd", "q"], ("ctrl", "y"): ["cmd", "shift", "z"],
+    }  # fmt: skip
+
+
+def _as_on_a_mac(keys: list[str], asked: list[str]) -> list[str]:
+    """The model knows more Windows shortcuts than Mac ones: here Ctrl+C would do nothing."""
+    if win32.process_name(win32.target_hwnd()) in _TERMINALS | pixels.REMOTE_PROCESSES:
+        return keys
+    known = _MAC_SHORTCUTS.get(tuple(keys))
+    if known and (keys[0] != "cmd" or asked[0].strip().lower() in {"win", "windows", "super"}):  # Cmd+L is the address bar, Win+L locks
+        return known
+    if keys[0] == "ctrl" and "cmd" not in keys and re.fullmatch(r"[abcefhiklnoprstuvwxz]", keys[-1]):
+        return ["cmd", *keys[1:]]
+    return keys
 
 MUTATING_DESKTOP_TOOLS: set[str] = {
     "desktop_click",
@@ -177,6 +207,8 @@ def _validate_click_params(button: str, clicks: int) -> tuple[str, int]:
 def grab_screen() -> Image.Image | None:
     """Full-resolution RGB screenshot of the primary monitor."""
     try:
+        if win32.IS_MAC:
+            return capture.grab()
         return ImageGrab.grab(all_screens=False).convert("RGB")
     except Exception:
         return None
@@ -421,12 +453,13 @@ def _point_in_browser_page(point: tuple[int, int] | None) -> bool:
 def unpark_mouse() -> None:
     """A pointer resting in a corner since before the request would make every key press fail. Called when a request
     begins: moving the mouse into a corner afterwards still stops the assistant."""
-    if not win32.IS_WINDOWS:
+    if not win32.IS_WINDOWS and not win32.IS_MAC:
         return
     x, y = pyautogui.position()
     width, height = pyautogui.size()
     if x in (0, width - 1) and y in (0, height - 1):
-        ctypes.windll.user32.SetCursorPos(width // 2 if x else 40, height // 2 if y else 40)
+        place = (width // 2 if x else 40, height // 2 if y else 40)
+        pyautogui.warp(*place) if win32.IS_MAC else ctypes.windll.user32.SetCursorPos(*place)
 
 
 def _safe_px(px: int | float, py: int | float) -> tuple[int, int]:
@@ -635,7 +668,7 @@ def _paste_text(text: str, sync_delay: float = 0.0) -> None:
         return
     _CLIPBOARD.put(text)
     time.sleep(0.02 + sync_delay)  # a remote session receives the clipboard a moment later
-    pyautogui.hotkey("ctrl", "v")
+    pyautogui.hotkey(MAIN_KEY, "v")
     _CLIPBOARD.schedule_restore()
 
 
@@ -697,12 +730,12 @@ def normalize_keys(keys: list[str]) -> list[str]:
         if k not in valid_keys:
             raise ValueError(f"Unsupported key '{raw}'.")
         normalized.append(k)
-    return normalized
+    return _as_on_a_mac(normalized, [str(k) for k in keys]) if win32.IS_MAC else normalized
 
 
 def desktop_press_hotkey(keys: list[str]) -> dict[str, Any]:
     normalized = normalize_keys(keys)
-    if set(normalized) == {"win", "l"}:
+    if set(normalized) in ({"win", "l"}, {"ctrl", "cmd", "q"}):
         locked = win32.lock_workstation()
         return {
             "status": "ok" if locked else "error",
@@ -807,6 +840,9 @@ def _match_windows(query: str) -> list[dict[str, Any]]:
     if ranked or len(needle) < 3:
         return [win for _, win in ranked]
     # Chat programs put the name of the open chat in the title: "Telegram" is only the name of the program
+    if win32.IS_MAC:  # there no title has it
+        whole = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+        return [w for w in win32.app_windows() if whole.search(norm_text(f"{w['app']} | {win32.process_name(w['hwnd'])}"))]
     return [w for w in win32.app_windows() if norm_text(win32.process_name(w["hwnd"]).removesuffix(".exe")) == needle]
 
 
@@ -899,7 +935,7 @@ def browser_navigate(url: str) -> dict[str, Any]:
 
     before_win = get_active_window_title()
     before_frame = grab_screen()
-    pyautogui.hotkey("ctrl", "l")
+    pyautogui.hotkey(MAIN_KEY, "l")
     time.sleep(0.1)
     _paste_text(clean)
     time.sleep(0.06)
@@ -950,7 +986,7 @@ def _await_new_window(known: set[int], before_fg: int, names: tuple[str, ...] = 
         if wanted and time.monotonic() - started > 0.6:
             # Programs with a single window (WhatsApp, Settings...) come back instead of opening another one.
             for win in win32.app_windows():
-                if win["hwnd"] in known and any(n in norm_text(win["title"]) for n in wanted) and not win32.is_console_window(win["hwnd"]):
+                if win["hwnd"] in known and any(n in norm_text(f"{win['title']} {win.get('app', '')}") for n in wanted) and not win32.is_console_window(win["hwnd"]):
                     if win["is_active"] or (time.monotonic() - started > 1.5 and win32.force_foreground(win["hwnd"])):
                         return {"window_ready": True, "window": win["title"], "was_already_open": True}
                     break
@@ -975,6 +1011,8 @@ def launch(kind: str, target: str, starter: Any, names: tuple[str, ...] = ()) ->
 def _shell_open(path: Path) -> None:
     if hasattr(os, "startfile"):
         os.startfile(str(path))
+    elif win32.IS_MAC:
+        open_with_mac(str(path))
     else:
         subprocess.Popen([str(path)], shell=False)
 
@@ -1115,7 +1153,7 @@ def _collect_uia_elements(
             near_top_right = (
                 root_rect is not None
                 and el["y_px"] - root_rect[1] <= 56
-                and root_rect[2] - el["x_px"] <= 170
+                and (el["x_px"] - root_rect[0] if win32.IS_MAC else root_rect[2] - el["x_px"]) <= 170
             )
             el["in_titlebar"] = near_top_right and (
                 norm_text(el["name"]) in TITLEBAR_CLOSE_NAMES or el["automation_id"].lower() in TITLEBAR_CHROME_IDS
@@ -1152,7 +1190,7 @@ def picture_lines() -> list[str] | None:
 def desktop_read_screen(filter_text: str = "") -> dict[str, Any]:
     """Text of the active window, line by line, read locally: exact codes and figures, no guessing from video."""
     if not pixels.available():
-        return {"status": "error", "error": "Windows text recognition is not available on this PC."}
+        return {"status": "error", "error": "Text recognition is not available on this computer."}
     hwnd = win32.target_hwnd()
     needle = pixels.fold(filter_text)
     lines = pixels.as_table(pixels.collect_window(hwnd, _screen_rect()))
@@ -1385,7 +1423,9 @@ def desktop_click_element(
 def capture_target_preview_b64(px: int, py: int, crop_radius: int = 130) -> str:
     """Captures a zoomed crop of the primary monitor around (px, py) with a red crosshair."""
     try:
-        img = ImageGrab.grab(all_screens=False)
+        img = grab_screen()
+        if img is None:
+            return ""
         w, h = img.size
         cx = max(0, min(w - 1, int(px)))
         cy = max(0, min(h - 1, int(py)))

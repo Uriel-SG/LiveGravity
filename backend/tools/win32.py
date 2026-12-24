@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import Any
 
 IS_WINDOWS = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
 
 # Unique marker in the web console <title>: lets us recognise our own window and never automate it.
 CONSOLE_TITLE = "LiveGravity Console"
@@ -606,3 +607,7 @@ class PanicHotkey:
                     self._callback()
         finally:
             _user32.UnregisterHotKey(None, 1)
+
+
+if IS_MAC:  # same names, same answers
+    from backend.tools.mac.windows import *  # noqa: F403

@@ -37,7 +37,7 @@ _engine_lock = threading.Lock()
 
 
 def available() -> bool:
-    return OcrEngine is not None and _get_engine() is not None
+    return win32.IS_MAC or OcrEngine is not None and _get_engine() is not None
 
 
 def _get_engine() -> Any:
@@ -375,3 +375,11 @@ def as_table(elements: list[dict[str, Any]]) -> list[str]:
                 cells.append(el["name"])
         lines.append(" | ".join(cells))
     return lines
+
+
+if win32.IS_MAC:
+    from backend.tools.mac.ocr import REMOTE_PROCESSES
+    from backend.tools.mac.ocr import read_words as _mac_words
+
+    def read_words(rgb: np.ndarray, scale: float = 2.0) -> list[dict[str, Any]]:
+        return [{**w, "text": _fix_code(w["text"])} for w in _mac_words(rgb, scale)]

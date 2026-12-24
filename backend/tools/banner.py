@@ -24,7 +24,7 @@ _IT = {
     "move": "Spostare il mouse", "unlearn": "Dimenticare la procedura «{}»", "voice": "Registrare e inviare un messaggio vocale: «{}»", "drag": "Trascinare un elemento", "scroll": "Scorrere la finestra",
     "send": "Inviare «{}»", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: diapositiva {}", "replace": "Sostituire il file «{}»",
     "meet": "Avviare subito una videochiamata", "draft": "Aprire una bozza: {}", "arrange": "Disporre la finestra «{}»",
-    "system": "Impostazioni di Windows: {}", "remember": "Ricordare: {}", "forget": "Dimenticare: {}",
+    "system": "Impostazioni del computer: {}", "remember": "Ricordare: {}", "forget": "Dimenticare: {}",
     "office": "Usare il comando di Office «{}»", "steps": "Eseguire {} passaggi: {}", "cut": "… (testo completo nella pagina)",
 }  # fmt: skip
 _EN = {
@@ -37,7 +37,7 @@ _EN = {
     "move": "Move the mouse", "unlearn": "Forget the procedure “{}”", "voice": "Record and send a voice message: “{}”", "drag": "Drag an element", "scroll": "Scroll the window",
     "send": "Send “{}”", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: slide {}", "replace": "Replace the file “{}”",
     "meet": "Start a video call now", "draft": "Open a draft: {}", "arrange": "Arrange the window “{}”",
-    "system": "Windows settings: {}", "remember": "Remember: {}", "forget": "Forget: {}",
+    "system": "Computer settings: {}", "remember": "Remember: {}", "forget": "Forget: {}",
     "office": "Use the Office command “{}”", "steps": "Perform {} steps: {}", "cut": "… (full text in the page)",
 }  # fmt: skip
 _SIMPLE = {
@@ -117,6 +117,8 @@ def describe(name: str, args: dict[str, Any], resolved: dict[str, Any] | None, l
         text = w["save"] if args.get("action") == "save" else w["excel"].format(args.get("action", ""), args.get("range") or args.get("sheet") or "")
     elif name == "slides_edit":
         text = w["save"] if args.get("action") == "save" else w["slides"].format(args.get("action", ""), args.get("slide") or "")
+    elif name == "app_menu":
+        text = w["click"].format(args.get("command") or w["unknown"])
     elif name == "file_dialog":
         path = "/".join(str(args.get(k)) for k in ("folder", "name") if args.get(k))
         text = w["replace" if args.get("overwrite") else "open"].format(path)
@@ -147,21 +149,21 @@ class ApprovalBanner:
         self._hidden.set()
 
     def start(self) -> bool:
-        if sys.platform != "win32":
+        if sys.platform not in {"win32", "darwin"}:
             return False
         with self._lock:
             if self._process and self._process.poll() is None:
                 return True
             try:
                 self._process = subprocess.Popen(
-                    [*module_command("backend.banner_window"), *self._options],
+                    [*module_command("backend.banner_window_mac" if sys.platform == "darwin" else "backend.banner_window"), *self._options],
                     cwd=str(PROJECT_ROOT),
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,
                     encoding="utf-8",
-                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             except OSError:
                 self._process = None

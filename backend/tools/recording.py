@@ -8,15 +8,19 @@ from __future__ import annotations
 
 import ctypes
 import re
+import subprocess
+import sys
 import time
-import winsound
 from collections.abc import Callable
 from typing import Any
 
-import pyautogui
 from PIL import ImageChops
 
 from backend.tools import desktop, uia, win32
+from backend.tools.desktop import pyautogui
+
+if sys.platform == "win32":
+    import winsound
 
 MICROPHONE = "the microphone button that records a voice message, next to the message box at the bottom of the open chat"
 PERMISSION = "the button that allows this program to use the microphone, inside a permission request (Consenti, Allow, Yes)"
@@ -35,11 +39,21 @@ _DOWN, _UP = 0x0002, 0x0004  # MOUSEEVENTF_LEFTDOWN / LEFTUP
 
 def _left_button(flag: int) -> None:
     """Without PyAutoGUI, whose failsafe would refuse to let go of the button when the pointer is in a corner."""
-    ctypes.windll.user32.mouse_event(flag, 0, 0, 0, 0)
+    if win32.IS_MAC:
+        pyautogui.button_down() if flag == _DOWN else pyautogui.button_up()
+    else:
+        ctypes.windll.user32.mouse_event(flag, 0, 0, 0, 0)
+
+
+def _point_at(x: int, y: int) -> None:
+    pyautogui.warp(x, y) if win32.IS_MAC else ctypes.windll.user32.SetCursorPos(x, y)
 
 
 def start_tone() -> None:
     """Tells the user when to start speaking."""
+    if win32.IS_MAC:
+        subprocess.run(["/usr/bin/afplay", "/System/Library/Sounds/Tink.aiff"], timeout=4, check=False)
+        return
     try:
         winsound.Beep(880, 160)
     except (RuntimeError, OSError):
@@ -119,7 +133,7 @@ def is_over(recording: dict[str, Any], seconds: float = 3.0) -> bool:
 
 def _press(x: int, y: int) -> None:
     px, py = desktop._safe_px(x, y)
-    ctypes.windll.user32.SetCursorPos(px, py)
+    _point_at(px, py)
     time.sleep(0.05)
     _left_button(_DOWN)
     _left_button(_UP)
@@ -137,7 +151,7 @@ def release(recording: dict[str, Any], send: bool) -> None:
     """Lets go of a button that is being held. Elsewhere, it throws the recording away."""
     if not send:
         width, height = pyautogui.size()
-        ctypes.windll.user32.SetCursorPos(width // 2, height // 2)
+        _point_at(width // 2, height // 2)
         time.sleep(0.12)
     _left_button(_UP)
 

@@ -300,6 +300,6 @@ def desktop_fill_mark(
                 f"(focus is on {focused.get('type')} '{focused.get('name', '')[:60]}'). Nothing was typed."
             ),
         }
-    desktop.pyautogui.hotkey("ctrl", "a")
+    desktop.pyautogui.hotkey(desktop.MAIN_KEY, "a")
     type_res = desktop.desktop_type_text(text, press_enter=press_enter)
     return {**type_res, "method": "som_fill", "mark_id": int(mark_id), "element_name": clicked["element_name"]}

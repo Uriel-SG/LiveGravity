@@ -274,3 +274,10 @@ def select_text(hwnd: int, text: str, occurrence: int = 1) -> dict[str, Any]:
     if not readable:
         return {"status": "error", "error": "This app does not expose its text: select it by dragging or with the keyboard."}
     return {"status": "not_found", "message": f"'{text[:60]}' was not found in this window."}
+
+
+if win32.IS_MAC:
+    from backend.tools.mac import controls as _mac
+
+    auto = _mac  # tells the rest of the program that controls can be read
+    collect_window, element_at, focused_element, select_text = _mac.collect_window, _mac.element_at, _mac.focused_element, _mac.select_text
