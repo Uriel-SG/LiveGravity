@@ -15,6 +15,7 @@ import threading
 import time
 from typing import Any
 
+import objc
 from AppKit import (
     NSApplication,
     NSBackingStoreBuffered,
@@ -127,9 +128,11 @@ class Banner(NSObject):
             card.addSubview_(part)
         return self
 
+    @objc.python_method
     def armed(self):
         return self.shown is not None and time.monotonic() >= self.armed_at
 
+    @objc.python_method
     def paint(self):
         danger = bool(self.shown and self.shown.get("danger"))
         main, main_hover = (DANGER, DANGER_HOVER) if danger else (ACCENT, ACCENT_HOVER)
@@ -139,15 +142,18 @@ class Banner(NSObject):
             button.layer().setBackgroundColor_(color(back).CGColor())
             button.text.setTextColor_(color(ink if self.armed() else MUTED))
 
+    @objc.python_method
     def answer(self, ask, approved):
         self.waiting = [a for a in self.waiting if a is not ask]
         self.refresh()  # off the screen before the action starts
         self.emit({"answer": ask["id"], "approved": approved})
 
+    @objc.python_method
     def emit(self, message):
         sys.stdout.write(json.dumps(message) + "\n")
         sys.stdout.flush()
 
+    @objc.python_method
     def refresh(self):
         head = self.waiting[0] if self.waiting else None
         if head is None:
@@ -157,6 +163,7 @@ class Banner(NSObject):
             self.shown = head
             self.show(head)
 
+    @objc.python_method
     def show(self, ask):
         self.armed_at = time.monotonic() + ARM_SECONDS
         image = None
@@ -204,9 +211,11 @@ class Banner(NSObject):
         if ask.get("sound", True) and (chime := NSSound.soundNamed_("Glass")):
             chime.play()
 
+    @objc.python_method
     def left_of(self, ask):
         return float(ask["received"] + (ask.get("seconds") or 60) - time.monotonic())
 
+    @objc.python_method
     def count(self):
         if self.shown:
             left = max(0.0, self.left_of(self.shown))
@@ -234,6 +243,7 @@ class Banner(NSObject):
             self.count()
             self.paint()
 
+    @objc.python_method
     def listen(self):
         for line in sys.stdin:
             try:

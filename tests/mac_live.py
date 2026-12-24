@@ -348,6 +348,22 @@ def _() -> Any:
     return json.dumps(done, ensure_ascii=False)[:1500]
 
 
+@step("banner process alone")
+def _() -> Any:
+    alone = subprocess.Popen(
+        [sys.executable, "-m", "backend.banner_window_mac", "--capturable"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    alone.stdin.write(json.dumps({"ask": {"id": "x", "title": "t", "action": "a", "yes": "Sì", "no": "No", "seconds": 5}}) + "
+")
+    alone.stdin.flush()
+    time.sleep(6)
+    alive = alone.poll() is None
+    alone.kill()
+    said = alone.communicate()[1][-1500:]
+    assert alive, said
+    return said
+
+
 @step("approval banner")
 def _() -> Any:
     desktop.desktop_focus_window("TextEdit")
