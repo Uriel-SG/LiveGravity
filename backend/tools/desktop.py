@@ -99,6 +99,7 @@ ROLE_WORDS: set[str] = {
     "menu", "voce", "scheda", "tab", "link", "the", "il", "lo", "la", "l", "di", "del", "della",
 }  # fmt: skip
 SNAP_RADIUS_PX = 16
+BANNER_TITLE = "LiveGravity banner"
 OMNIBOX_HINTS: tuple[str, ...] = (
     "barra degli indirizzi",
     "address and search",
@@ -447,6 +448,8 @@ def desktop_click_px(
     cx, cy = _safe_px(px, py)
     nx, ny = screen_to_norm(cx, cy)
 
+    if win32.window_title(win32.root_hwnd_at(cx, cy)) == BANNER_TITLE:  # a job is asking the user something: only they may answer
+        return {"status": "occluded", "clicked": False, "message": "Not clicked: a question for the user covers that point. Wait for their answer, then retry."}
     if expected_hwnd and not win32.is_same_app_surface(win32.root_hwnd_at(cx, cy), expected_hwnd):
         # Another window (often our own console after an approval) covers the target.
         win32.force_foreground(expected_hwnd)

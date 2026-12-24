@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import webbrowser
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -31,6 +33,7 @@ from backend.journal import LOGS_DIR, Journal
 from backend.live_bridge import LiveBridgeSession
 from backend.tools import anchors, banner, browser_dom, desktop, recorder, skills, win32
 from backend.tools.extension_bridge import extension_bridge
+from backend.work import antigravity, commands, jobs, servers
 
 STATIC_DIR = PROJECT_ROOT / "static"
 
@@ -41,8 +44,19 @@ class ConfigUpdateRequest(BaseModel):
     gemini_voice: str | None = None
     language: LanguageCode | None = None
     agy_workspace: str | None = None
+    always_antigravity: bool | None = None
+    agy_model: str | None = None
+    agy_effort: str | None = None
     safety_mode: SafetyMode | None = None
     speech_speed: float | None = None
+
+
+class ServersRequest(BaseModel):
+    servers: list[dict[str, Any]]
+
+
+class ServerTestRequest(BaseModel):
+    name: str
 
 
 class KeyRequest(BaseModel):
@@ -98,6 +112,9 @@ def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
         "agy_available": agy_path is not None,
         "agy_path": agy_path,
         "agy_workspace": settings.agy_workspace,
+        "always_antigravity": settings.always_antigravity,
+        "agy_model": settings.agy_model,
+        "agy_effort": settings.agy_effort,
         "screen": screen,
         "active_sessions": active_count,
     }
@@ -129,11 +146,21 @@ def _is_local_origin(origin: str | None, allowed_hosts: set[str], allow_extensio
 
 
 def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> FastAPI:
-    app = FastAPI(title="LiveGravity")
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        if app.state.jobs.stop_all():  # what they had started must not outlive the program
+            for _ in range(30):
+                if not app.state.jobs.running():
+                    break
+                await asyncio.sleep(0.1)
+
+    app = FastAPI(title="LiveGravity", lifespan=lifespan)
     app.state.env_path = env_path or DEFAULT_ENV_PATH
     app.state.skills_dir = skills_dir or skills.SKILLS_DIR
     app.state.skill_recorder = recorder.SkillRecorder()
     app.state.approval_banner = banner.ApprovalBanner()
+    app.state.jobs = jobs.Jobs(lambda: load_settings(app.state.env_path), app.state.approval_banner)
     allowed_hosts = {"127.0.0.1", "localhost", "::1", "testserver", load_settings(app.state.env_path).host}
 
     @app.middleware("http")
@@ -155,6 +182,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
         await stop_all_sessions()
 
     async def stop_all_sessions() -> int:
+        await asyncio.to_thread(app.state.jobs.stop_all)
         sessions = list(app.state.active_sessions)
         for sess in sessions:
             await sess.emergency_stop()
@@ -275,6 +303,51 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     async def api_update_page() -> dict[str, Any]:
         await asyncio.to_thread(webbrowser.open, f"{updates.RELEASES}/latest")
         return {"status": "ok"}
+
+    @app.get("/api/work")
+    async def api_work() -> dict[str, Any]:
+        """What Antigravity offers on this computer. It asks the program itself, which takes a second or two."""
+
+        def look() -> dict[str, Any]:
+            state: dict[str, Any] = {"installed": find_agy_path() is not None, "signed_in": False, "models": [], "quota": [], "install": antigravity.install_state()}
+            if state["installed"] and state["install"]["phase"] not in {"installing", "signing_in"}:
+                state["signed_in"] = antigravity.signed_in()
+                for key, ask in (("models", antigravity.models), ("quota", antigravity.quota)) if state["signed_in"] else ():
+                    with contextlib.suppress(Exception):
+                        state[key] = ask()
+            return state
+
+        return {**await asyncio.to_thread(look), "running": app.state.jobs.running()}
+
+    @app.post("/api/work/install")
+    async def api_work_install() -> dict[str, Any]:
+        return antigravity.install()
+
+    @app.get("/api/servers")
+    async def api_servers() -> dict[str, Any]:
+        return {"servers": servers.listing()}
+
+    @app.post("/api/servers")
+    async def api_servers_save(payload: ServersRequest) -> dict[str, Any]:
+        try:
+            return {"servers": await asyncio.to_thread(servers.replace_all, payload.servers[:40])}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/servers/test")
+    async def api_server_test(payload: ServerTestRequest) -> dict[str, Any]:
+        def connect() -> dict[str, Any]:
+            running = commands.Running([*servers.ssh_command(servers.find(payload.name)), "uname -sn || ver"])
+            ended = running.wait(25)
+            running.stop()
+            text = running.text.strip()
+            ok = ended and running.process.returncode == 0
+            return {"ok": ok, "reason": "" if ok else servers.refusal(text or "timed out"), "detail": text.splitlines()[-1][:160] if text else ""}
+
+        try:
+            return await asyncio.to_thread(connect)
+        except ValueError as exc:
+            return {"ok": False, "reason": "", "detail": str(exc)}
 
     @app.get("/api/memory")
     async def api_memory() -> dict[str, Any]:
@@ -400,7 +473,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
 
         journal = Journal(enabled=settings.journal)
         bridge = LiveBridgeSession(
-            websocket=websocket, settings=settings, approval_banner=app.state.approval_banner, journal=journal
+            websocket=websocket, settings=settings, approval_banner=app.state.approval_banner, journal=journal, work=app.state.jobs
         )
         app.state.active_sessions.add(bridge)
         loop = asyncio.get_running_loop()
@@ -414,7 +487,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
             journal.close()
             await asyncio.to_thread(panic.stop)
             app.state.active_sessions.discard(bridge)
-            if not app.state.active_sessions:
+            if not app.state.active_sessions and not app.state.jobs.running():  # a job may still have to ask something
                 app.state.approval_banner.stop()
             try:
                 await websocket.close()

@@ -10,6 +10,10 @@ skills/
 anchors/
 demo_erp/dati/
 memory.md
+jobs/
+servers.json
+ssh_config
+antigravity/
 reminders.json
 build/
 dist/

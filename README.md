@@ -177,9 +177,23 @@ Shortcuts change with the interface language: in Italian Word `Ctrl+B` saves. Wo
 - If Gemini is unavailable the recorded steps are saved as they are: a demonstration is never lost.
 - Skills and anchors stay in `skills/` and `anchors/`, both gitignored.
 
-### Delegation to Antigravity
+### Jobs in the background
 
-Work on many files or long research can be handed to the Antigravity CLI (`agy`) with `antigravity_run_task`. It runs in the background while the conversation goes on, and can be cancelled.
+*"Install Node and check that it works"*, *"on the server website, update the packages and restart nginx"*, *"write me a script that renames these photos by date"*: LiveGravity does this work by itself, **without the screen**, while you go on with something else, and tells you aloud how it ended.
+
+| Who does it | When |
+| :--- | :--- |
+| **Gemini Flash Lite** | Simple jobs. If they turn out to be long, Flash goes on from there |
+| **Gemini Flash** | Installing, configuring, scripts, servers |
+| **[Antigravity](https://antigravity.google)** | Only the hardest jobs, or all of them with **Always use Antigravity** in Settings, for those who have a Google AI plan. There you also choose its model and its effort |
+
+- When Antigravity's quota is over, Flash goes on from where it stopped, and you are told. When one Gemini model is slow or out of quota, another one answers.
+- The job as a whole needs your yes. After that, looking and ordinary changes go ahead; **what cannot be undone is asked again** (deleting, uninstalling, publishing, restarting, firewall, reading keys...). No answer within ten minutes is a no.
+- Antigravity works with a profile of its own, whose rule is to ask: whatever you chose for when you use it by yourself does not apply here, and is not changed.
+- **Servers** are added in Settings with a name, and reached with SSH and your key. Gemini learns only the name: address and key stay on the computer. Password sign-in is not supported.
+- Commands may last as long as they need. "How is it going?", "stop the job" and **Shift+Esc** work at any time. Each job leaves a record of its steps in `jobs/`, and a copy of the files it replaced.
+
+The rules that recognise a dangerous command are a safety net, not a guarantee: a script written during the job can contain anything. On important servers use **Confirm**, which asks before every change.
 
 ### Interface
 
@@ -293,8 +307,13 @@ backend/
     system.py              apps, volume, settings, window layout, PC check
     shell.py               PowerShell and CMD
     recorder.py, skills.py learning by watching, skill storage
-    antigravity.py         Antigravity CLI
     banner.py, win32.py    banner driver, Win32 layer
+  work/                    background jobs, without the screen
+    jobs.py                who does each job, questions to the user, records
+    flash.py               Gemini Flash with tools of its own
+    antigravity.py         the Antigravity program, through its editor protocol
+    commands.py            long commands, SSH sessions
+    servers.py, rules.py   the user's servers, what needs a yes
 extension/                 Chrome MV3 extension, shared DOM engine
 static/                    web console (PWA)
 demo_erp/                  practice ERP
@@ -363,7 +382,9 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | `JOURNAL` | `on` | `off` disables the local activity log |
 | `UPDATE_CHECK` | `on` | `off` stops asking GitHub for new versions; the button in the settings still works |
 | `SAFETY_MODE` | `smart` | `smart`, `confirm` or `auto` |
-| `AGY_WORKSPACE` | | Default folder for Antigravity tasks |
+| `AGY_WORKSPACE` | `Documents/LiveGravity` | Folder where background jobs work |
+| `ALWAYS_ANTIGRAVITY` | `off` | `on`: every job goes to Antigravity while it has quota |
+| `AGY_MODEL`, `AGY_EFFORT` | Antigravity decides | Its model (`gemini-helium`...) and effort (`low`, `medium`, `high`, `xhigh`) |
 | `CDP_PORT` | `9222` | Chrome DevTools port |
 | `HOST`, `PORT` | `127.0.0.1`, `8765` | Server address. Keep it local: there is no login |
 
@@ -382,7 +403,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | System | `system_control`, `window_arrange`, `pc_check`, `shell_run` |
 | Memory | `memory_update`, `reminder` |
 | Skills | `skill_list`, `skill_read`, `skill_save`, `skill_delete` |
-| Antigravity | `antigravity_run_task`, `antigravity_status`, `antigravity_cancel_task` |
+| Background jobs | `work_start`, `work_status`, `work_stop`, `work_answer` |
 
 ## Privacy and security
 

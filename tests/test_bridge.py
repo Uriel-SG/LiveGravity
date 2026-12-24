@@ -11,7 +11,6 @@ from backend.config import AppSettings, load_settings, mask_api_key, save_settin
 from backend.live_bridge import LiveBridgeSession, build_live_config, build_tool_declarations
 from backend.main import create_app
 from backend.tools import anchors, desktop, grounding, shell, skills, som
-from backend.tools.antigravity import AntigravityRunner
 
 
 @pytest.fixture(autouse=True)
@@ -90,27 +89,6 @@ def test_desktop_hotkey_and_click_validation(monkeypatch: pytest.MonkeyPatch) ->
         desktop.desktop_click(100, 100, clicks=5)
 
 
-def test_antigravity_build_command_and_ndjson(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    runner = AntigravityRunner(default_workspace=str(tmp_path))
-    monkeypatch.setattr(runner, "agy_path", lambda: r"C:\fake\agy.exe")
-    runner.last_conversation_id = "conv-123"
-
-    cmd = runner.build_command("List files", continue_conversation=True, auto_approve=True)
-    assert cmd[0] == r"C:\fake\agy.exe"
-    assert "-p" in cmd and "List files" in cmd
-    assert "--output-format" in cmd and "stream-json" in cmd
-    assert "--add-dir" in cmd and str(tmp_path) in cmd
-    assert "--conversation" in cmd and "conv-123" in cmd
-    assert "--dangerously-skip-permissions" in cmd
-
-    assert AntigravityRunner.parse_ndjson_line('{"conversation_id":"abc","text":"hi"}') == {
-        "conversation_id": "abc",
-        "text": "hi",
-    }
-    assert AntigravityRunner.parse_ndjson_line("plain log line") == {"type": "log", "text": "plain log line"}
-    assert AntigravityRunner.parse_ndjson_line("   ") is None
-
-
 def test_live_config_and_tool_declarations() -> None:
     decls = build_tool_declarations()
     names = {d.name for d in decls}
@@ -137,7 +115,7 @@ def test_live_config_and_tool_declarations() -> None:
     assert "anchor_click" in names
     assert "desktop_run_sequence" in names
     assert "desktop_type_text" in names
-    assert "antigravity_run_task" in names
+    assert "work_start" in names
     cfg = build_live_config(AppSettings(gemini_api_key="dummy-key-123456", gemini_voice="Kore"))
     assert cfg.response_modalities == ["AUDIO"]
     assert cfg.tools is not None and len(cfg.tools) == 1

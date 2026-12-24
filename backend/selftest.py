@@ -105,9 +105,24 @@ def _gemini() -> str:
     return f"{len(build_tool_declarations())} tools declared"
 
 
+def _work() -> str:
+    import threading
+
+    from backend.work import commands, rules
+
+    desk = commands.Desk(DATA_DIR, threading.Event())
+    done = desk.run("echo perché")
+    desk.close()
+    assert done["status"] == "ok" and "perché" in done["output"], done
+    assert rules.effect_of("Remove-Item x -Recurse") == "danger"
+    from backend.config import find_agy_path
+
+    return f"commands work, Antigravity {'found' if find_agy_path() else 'not installed'}"
+
+
 CHECKS: dict[str, Callable[[], str]] = {
     "text recognition": _ocr, "window controls": _controls, "screen": _screen, "installed apps": _apps, "volume": _volume,
-    "file search": _files, "approval banner": _banner, "Office": _office, "page and voices": _page, "Gemini configuration": _gemini,
+    "file search": _files, "approval banner": _banner, "Office": _office, "page and voices": _page, "background jobs": _work, "Gemini configuration": _gemini,
 }  # fmt: skip
 
 

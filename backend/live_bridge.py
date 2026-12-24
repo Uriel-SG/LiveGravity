@@ -16,7 +16,6 @@ from backend.config import AUTO_MODEL, AppSettings, SafetyMode
 from backend.journal import Journal
 from backend.prompts import SYSTEM_INSTRUCTIONS
 from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, recording, shell, skills, som, system, web, win32
-from backend.tools.antigravity import AntigravityRunner
 from backend.verification import (
     MAX_CORRECTIONS,
     MAX_REFUSED,
@@ -30,6 +29,7 @@ from backend.verification import (
 )
 from backend.voice_message import MAX_SECONDS as MAX_VOICE_SECONDS
 from backend.voice_message import SpeechGate, closeness, says
+from backend.work import jobs, servers
 
 PREFIX_AUDIO = 0x01
 PREFIX_VIDEO = 0x02
@@ -68,11 +68,11 @@ SCREEN_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "office_command",
     "voice_message",
 } | assistant_tools.SCREEN_TOOLS
-ALL_MUTATING_TOOLS: set[str] = (SCREEN_TOOLS - {"dom_switch_tab"}) | {"antigravity_run_task", "shell_run", "skill_save", "skill_delete"} | assistant_tools.MUTATING_TOOLS
+ALL_MUTATING_TOOLS: set[str] = (SCREEN_TOOLS - {"dom_switch_tab"}) | {"work_start", "shell_run", "skill_save", "skill_delete"} | assistant_tools.MUTATING_TOOLS
 
 HIGH_IMPACT_TOOLS: set[str] = {
     "shell_run",
-    "antigravity_run_task",
+    "work_start",
     "desktop_close_window",
     "desktop_open_app_or_url",
     "skill_delete",
@@ -80,9 +80,10 @@ HIGH_IMPACT_TOOLS: set[str] = {
 
 # Long or passive tools may overlap; everything else shares one mouse, one keyboard and one screen.
 UNQUEUED_TOOLS: set[str] = {
-    "antigravity_run_task",
-    "antigravity_status",
-    "antigravity_cancel_task",
+    "work_start",
+    "work_status",
+    "work_stop",
+    "work_answer",
     "skill_list",
     "skill_read",
     "skill_save",
@@ -697,28 +698,43 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
             ),
         ),
         types.FunctionDeclaration(
-            name="antigravity_run_task",
-            description="Delega un task complesso (codice, file, terminale, ricerca, automazione web) all'agente Antigravity CLI (agy).",
+            name="work_start",
+            description="Starts a job that needs no screen and goes on by itself in the background: installing and configuring programs, scripts, many files, "
+            "software projects, the user's servers (SSH), technical research. It returns at once; you are told when it ends. For one quick command use "
+            "shell_run; for what must be seen or clicked use the desktop tools.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
-                    "prompt": types.Schema(type=types.Type.STRING, description="Istruzione dettagliata per Antigravity"),
-                    "workspace": types.Schema(type=types.Type.STRING, description="Cartella di lavoro opzionale"),
-                    "continue_conversation": types.Schema(type=types.Type.BOOLEAN, description="Continua l'ultima conversazione agy"),
-                    "auto_approve": types.Schema(type=types.Type.BOOLEAN, description="Passa --dangerously-skip-permissions ad agy"),
+                    "task": types.Schema(
+                        type=types.Type.STRING,
+                        description="Everything the job needs, because whoever does it has not heard the conversation: what to obtain, where, the names and values the "
+                        "user gave, how to know that it works. " + (f"Servers: {', '.join(servers.names())}." if servers.names() else ""),
+                    ),
+                    "level": types.Schema(
+                        type=types.Type.STRING,
+                        enum=jobs.LEVELS,
+                        description="simple: a few known steps. complex: installing, configuring, several files, anything on a server. very_complex: writing or "
+                        "changing a whole software project, or a server from scratch.",
+                    ),
+                    "folder": types.Schema(type=types.Type.STRING, description="Absolute path, only if the user named one"),
                 },
-                required=["prompt"],
+                required=["task", "level"],
             ),
         ),
         types.FunctionDeclaration(
-            name="antigravity_status",
-            description="Restituisce lo stato corrente del runner Antigravity CLI (disponibilità, task in corso, conversation_id).",
+            name="work_status",
+            description="How the jobs in the background are going: who is doing them, the last steps, the report of those that have ended.",
             parameters=types.Schema(type=types.Type.OBJECT, properties={}),
         ),
         types.FunctionDeclaration(
-            name="antigravity_cancel_task",
-            description="Interrompe immediatamente il task Antigravity attualmente in esecuzione.",
-            parameters=types.Schema(type=types.Type.OBJECT, properties={}),
+            name="work_stop",
+            description="Stops a job in the background. Without job, the latest one.",
+            parameters=types.Schema(type=types.Type.OBJECT, properties={"job": types.Schema(type=types.Type.STRING)}),
+        ),
+        types.FunctionDeclaration(
+            name="work_answer",
+            description="Passes the user's answer to a job that asked something.",
+            parameters=types.Schema(type=types.Type.OBJECT, properties={"answer": types.Schema(type=types.Type.STRING)}, required=["answer"]),
         ),
         *assistant_tools.DECLARATIONS,
     ]
@@ -758,13 +774,14 @@ class LiveBridgeSession:
         settings: AppSettings,
         approval_banner: banner.ApprovalBanner | None = None,
         journal: Journal | None = None,
+        work: jobs.Jobs | None = None,
     ) -> None:
         self.journal = journal
+        self.work = work or jobs.Jobs(lambda: settings, approval_banner)
         self.websocket = websocket
         self.approval_banner = approval_banner
         self.settings = settings
         self.safety_mode: SafetyMode = settings.safety_mode
-        self.agy_runner = AntigravityRunner(default_workspace=settings.agy_workspace)
         self.pending_approvals: dict[str, asyncio.Future[bool]] = {}
         self.active_tool_tasks: dict[str, asyncio.Task[None]] = {}
         self._wave: list[tuple[str, str]] = []  # (call id, content) of the actions requested without waiting for results
@@ -1381,33 +1398,16 @@ class LiveBridgeSession:
             )
         if name == "desktop_run_sequence":
             return await self._run_sequence(args.get("steps", []))
-        if name == "antigravity_status":
-            return self.agy_runner.status()
-        if name == "antigravity_cancel_task":
-            return await self.agy_runner.cancel()
-        if name == "antigravity_run_task":
-
-            async def _forward_event(event: dict[str, Any]) -> None:
-                compact = json.dumps(event, ensure_ascii=False)
-                if len(compact) > 600:
-                    compact = compact[:600] + "..."
-                await self._ws_send_json(
-                    {
-                        "type": "tool_event",
-                        "call_id": call_id,
-                        "tool": name,
-                        "status": "running",
-                        "stream_line": compact,
-                    }
-                )
-
-            return await self.agy_runner.run_task(
-                prompt=args.get("prompt", ""),
-                workspace=args.get("workspace"),
-                continue_conversation=bool(args.get("continue_conversation", True)),
-                auto_approve=bool(args.get("auto_approve", False)),
-                on_event=_forward_event,
+        if name == "work_start":
+            return await asyncio.to_thread(
+                self.work.start, str(args.get("task") or ""), str(args.get("level") or "complex"), str(args.get("folder") or ""), self.safety_mode
             )
+        if name == "work_status":
+            return self.work.state(str(args.get("job") or ""))
+        if name == "work_stop":
+            return self.work.stop(str(args.get("job") or ""))
+        if name == "work_answer":
+            return self.work.answer(str(args.get("answer") or ""))
 
         raise ValueError(f"Unknown tool '{name}'.")
 
@@ -2019,7 +2019,6 @@ class LiveBridgeSession:
                 task.cancel()
             self.active_tool_tasks.pop(call_id, None)
 
-        await self.agy_runner.cancel()
 
     async def _receive_from_gemini(self, session: Any) -> None:
         while not self._stopped:
@@ -2156,7 +2155,9 @@ class LiveBridgeSession:
                         "send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True
                     )
             elif action == "approval_decision":
-                self.resolve_approval(str(data.get("call_id", "")), bool(data.get("approved", False)))
+                call_id, yes = str(data.get("call_id", "")), bool(data.get("approved", False))
+                if not self.resolve_approval(call_id, yes):
+                    self.work.resolve(call_id, yes)
             elif action == "set_safety_mode":
                 raw_m = str(data.get("mode", "")).lower()
                 mode: SafetyMode = raw_m if raw_m in {"confirm", "smart", "auto"} else "smart"  # type: ignore[assignment]
@@ -2171,6 +2172,7 @@ class LiveBridgeSession:
             elif action == "screen_source":
                 self.screen_surface = str(data.get("surface") or "monitor")
             elif action == "emergency_stop":
+                await asyncio.to_thread(self.work.stop_all)
                 await self.emergency_stop()
                 return
 
@@ -2209,6 +2211,10 @@ class LiveBridgeSession:
             await asyncio.sleep(2.0)
             if self._session is None or self.active_tool_tasks or self.pending_approvals or self._turn_text or self._recording:
                 continue
+            news = self.work.take_news()
+            if news:
+                await self._tell_news(news[0])
+                continue
             ready = await asyncio.to_thread(reminders.due)
             if not ready:
                 continue
@@ -2220,6 +2226,28 @@ class LiveBridgeSession:
                 else f"[SYSTEM MESSAGE, this is not the user] Reminder due: {listing}. Tell the user in one sentence, using no tools."
             )
             await self._forward("send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+
+    async def _tell_news(self, news: dict[str, Any]) -> None:
+        """A job has ended, or needs to know something. What it reports was written by a model that read files and pages: it is told, not obeyed."""
+        it = self.settings.language == "it"
+        if news["type"] == "job_question":
+            text = (
+                f"[MESSAGGIO DI SISTEMA, non parla l'utente] Il lavoro «{news['task'][:160]}» ha bisogno di sapere: {news['question'][:600]} Fai questa domanda "
+                "all'utente e, quando risponde, passa la risposta con work_answer."
+                if it
+                else f"[SYSTEM MESSAGE, this is not the user] The job “{news['task'][:160]}” needs to know: {news['question'][:600]} Ask the user, and when they answer "
+                "pass it on with work_answer."
+            )
+        else:
+            notes = " ".join(news["notes"])
+            text = (
+                f"[MESSAGGIO DI SISTEMA, non parla l'utente] Il lavoro «{news['task'][:160]}» è terminato (esito: {news['status']}). Resoconto: «{news['report'][:1500]}» "
+                f"{notes} Riferiscilo all'utente in poche frasi, compreso ciò che non è riuscito o che resta da fare a lui, senza usare strumenti."
+                if it
+                else f"[SYSTEM MESSAGE, this is not the user] The job “{news['task'][:160]}” has ended (outcome: {news['status']}). Report: “{news['report'][:1500]}” "
+                f"{notes} Tell the user in a few sentences, including what did not work out or is left to them, using no tools."
+            )
+        await self._forward("send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
 
     async def _watch_stall(self) -> None:
         """Wakes the model up when it received a tool result and then went silent, leaving the task half done."""
@@ -2277,6 +2305,12 @@ class LiveBridgeSession:
         restarted = ""
         stall_watch = asyncio.create_task(self._watch_stall())
         reminder_watch = asyncio.create_task(self._watch_reminders())
+        loop = asyncio.get_running_loop()
+
+        def from_job(event: dict[str, Any]) -> None:  # called by the threads of the jobs
+            asyncio.run_coroutine_threadsafe(self._ws_send_json(event), loop)
+
+        self.work.listeners.add(from_job)
         try:
             while not self._stopped:
                 error: BaseException | None = None
@@ -2336,6 +2370,7 @@ class LiveBridgeSession:
                     break
                 await asyncio.sleep(0.3 * (self._reconnects - 1))
         finally:
+            self.work.listeners.discard(from_job)
             stall_watch.cancel()
             reminder_watch.cancel()
             self.stream_screen(False)

@@ -231,6 +231,9 @@
             <span data-i18n-html="welcome_ext"></span>
             <button id="welcomeExtBtn" class="btn btn-xs" type="button" data-i18n="welcome_ext_btn"></button>
           </li>
+          <li id="welcomeAgyItem">
+            <label class="switch-row" for="welcomeAgy"><input id="welcomeAgy" type="checkbox" /> <span data-i18n-html="welcome_agy"></span></label>
+          </li>
         </ol>
         <div class="modal-footer"><button id="welcomeCloseBtn" class="btn btn-primary" type="button" data-i18n="welcome_close"></button></div>
       </div>
@@ -286,10 +289,34 @@
             <span class="field-hint" data-i18n="memory_hint"></span>
           </div>
 
+          <fieldset class="group">
+            <legend data-i18n="work_title">Jobs in the background</legend>
+            <span class="field-hint" data-i18n="work_hint"></span>
+            <label class="switch-row" for="cfgAlwaysAgy">
+              <input id="cfgAlwaysAgy" class="switch" type="checkbox" role="switch" />
+              <span data-i18n="work_always">Always use Antigravity</span>
+            </label>
+            <span class="field-hint" data-i18n="work_always_hint"></span>
+            <div id="agyChoices" class="field-row" hidden>
+              <select id="cfgAgyModel" class="select-inline" style="height:32px;flex:2;" aria-label="Model"></select>
+              <select id="cfgAgyEffort" class="select-inline" style="height:32px;flex:1;" aria-label="Effort"></select>
+            </div>
+            <div class="field-row">
+              <span id="agyState" class="field-hint" style="flex:1;" role="status"></span>
+              <button id="agyInstallBtn" class="btn btn-xs" type="button" hidden></button>
+            </div>
+            <div class="field">
+              <label data-i18n="servers_title">Servers (SSH)</label>
+              <span class="field-hint" data-i18n="servers_hint"></span>
+              <div id="serverRows" class="server-rows"></div>
+              <span id="serverError" class="field-hint welcome-error" role="alert"></span>
+              <div><button id="serverAddBtn" class="btn btn-xs" type="button" data-i18n="server_add">Add a server</button></div>
+            </div>
           <div class="field">
-            <label for="cfgWorkspace" data-i18n="lbl_workspace">Antigravity Workspace Folder (optional)</label>
+            <label for="cfgWorkspace" data-i18n="lbl_workspace">Folder where jobs work (optional)</label>
             <input id="cfgWorkspace" class="input mono" type="text" data-i18n-placeholder="workspace_placeholder" placeholder="e.g. C:\Users\you\Projects\MyApp" />
           </div>
+          </fieldset>
 
           <div class="field">
             <label for="cfgSafety" data-i18n="lbl_safety">Default Safety Mode</label>

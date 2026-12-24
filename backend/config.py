@@ -75,6 +75,9 @@ class AppSettings(BaseModel):
     speech_speed: float = 1.0
     language: LanguageCode = "en"
     agy_workspace: str = ""
+    always_antigravity: bool = False  # jobs go to Antigravity whenever it can, and not only the hardest ones
+    agy_model: str = ""
+    agy_effort: str = ""
     safety_mode: SafetyMode = "smart"
     cdp_port: int = Field(default=9222, ge=1, le=65535)
     host: str = "127.0.0.1"
@@ -142,6 +145,9 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         speech_speed=parse_speed(_get("SPEECH_SPEED", "1")),
         language=language,
         agy_workspace=_get("AGY_WORKSPACE", ""),
+        always_antigravity=_get("ALWAYS_ANTIGRAVITY", "off").lower() in {"on", "1", "true", "yes"},
+        agy_model=_get("AGY_MODEL", ""),
+        agy_effort=_get("AGY_EFFORT", ""),
         safety_mode=safety_mode,
         cdp_port=max(1, min(65535, cdp_port)),
         host=_get("HOST", "127.0.0.1") or "127.0.0.1",
@@ -165,6 +171,9 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
         "speech_speed": "SPEECH_SPEED",
         "language": "APP_LANGUAGE",
         "agy_workspace": "AGY_WORKSPACE",
+        "always_antigravity": "ALWAYS_ANTIGRAVITY",
+        "agy_model": "AGY_MODEL",
+        "agy_effort": "AGY_EFFORT",
         "safety_mode": "SAFETY_MODE",
         "cdp_port": "CDP_PORT",
         "host": "HOST",
@@ -183,6 +192,8 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
             value = low if low in {"confirm", "smart", "auto"} else "smart"
         if field_name == "speech_speed":
             value = f"{parse_speed(value):g}"
+        if field_name == "always_antigravity":
+            value = "on" if updates[field_name] is True else "off"
         if field_name == "language":
             value = "it" if value.lower() == "it" else "en"
         set_key(str(target), env_name, value, quote_mode="never")

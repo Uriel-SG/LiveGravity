@@ -101,7 +101,7 @@ def test_page_answer_and_timeout_remove_the_banner(shown: FakeBanner, monkeypatc
 def test_mouse_is_still_while_the_banner_is_up(shown: FakeBanner) -> None:
     async def scenario() -> None:
         bridge = bridge_with(shown)
-        call = SimpleNamespace(id="a", name="antigravity_run_task", args={"prompt": "x"})
+        call = SimpleNamespace(id="a", name="work_start", args={"task": "x", "level": "simple"})
         task = asyncio.create_task(bridge.execute_tool_call(None, call))
         await until(lambda: "a" in shown.asked)
         assert bridge._ui_lock.locked()

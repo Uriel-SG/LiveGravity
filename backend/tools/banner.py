@@ -18,7 +18,7 @@ _IT = {
     "title": "LiveGravity chiede conferma", "yes": "Sì, procedi", "no": "No", "where": "Finestra: {}",
     "click": "Fare clic su «{}»", "point": "Fare clic nel punto indicato", "unknown": "un elemento non identificato",
     "keys": "Premere {}", "type": "Scrivere «{}»", "fill": "Scrivere «{}» in «{}»", "enter": " e premere Invio",
-    "shell": "Eseguire il comando: {}", "agent": "Affidare ad Antigravity: {}", "open": "Aprire «{}»",
+    "shell": "Eseguire il comando: {}", "agent": "Lavorare in autonomia: {}", "step": "Il lavoro in corso vuole eseguire: {}", "open": "Aprire «{}»",
     "close": "Chiudere la finestra «{}»", "focus": "Passare alla finestra «{}»", "save": "Salvare il documento",
     "delete": "Eliminare «{}» dal documento", "word": "Modificare il documento", "skill": "Memorizzare la procedura «{}»",
     "move": "Spostare il mouse", "unlearn": "Dimenticare la procedura «{}»", "voice": "Registrare e inviare un messaggio vocale: «{}»", "drag": "Trascinare un elemento", "scroll": "Scorrere la finestra",
@@ -31,7 +31,7 @@ _EN = {
     "title": "LiveGravity needs your approval", "yes": "Yes, go ahead", "no": "No", "where": "Window: {}",
     "click": "Click “{}”", "point": "Click the marked point", "unknown": "an unidentified element",
     "keys": "Press {}", "type": "Type “{}”", "fill": "Type “{}” in “{}”", "enter": " and press Enter",
-    "shell": "Run the command: {}", "agent": "Hand over to Antigravity: {}", "open": "Open “{}”",
+    "shell": "Run the command: {}", "agent": "Work on its own: {}", "step": "The job in progress wants to run: {}", "open": "Open “{}”",
     "close": "Close the window “{}”", "focus": "Switch to the window “{}”", "save": "Save the document",
     "delete": "Delete “{}” from the document", "word": "Edit the document", "skill": "Remember the procedure “{}”",
     "move": "Move the mouse", "unlearn": "Forget the procedure “{}”", "voice": "Record and send a voice message: “{}”", "drag": "Drag an element", "scroll": "Scroll the window",
@@ -41,7 +41,7 @@ _EN = {
     "office": "Use the Office command “{}”", "steps": "Perform {} steps: {}", "cut": "… (full text in the page)",
 }  # fmt: skip
 _SIMPLE = {
-    "shell_run": ("shell", "command"), "antigravity_run_task": ("agent", "prompt"), "skill_save": ("skill", "name"),
+    "shell_run": ("shell", "command"), "work_start": ("agent", "task"), "skill_save": ("skill", "name"),
     "desktop_open_app_or_url": ("open", "target"), "browser_navigate": ("open", "url"), "dom_navigate": ("open", "url"),
     "window_arrange": ("arrange", "title"), "system_control": ("system", "action"),
     "desktop_close_window": ("close", "title_query"), "desktop_focus_window": ("focus", "title_query"),

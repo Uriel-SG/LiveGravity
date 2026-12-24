@@ -11,6 +11,60 @@
 
   const I18N = {
     en: {
+      work_title: "Jobs in the background",
+      work_hint: "Installing, configuring, programming, servers: LiveGravity does them by itself, without the screen, while you go on with something else.",
+      work_always: "Always use Antigravity",
+      work_always_hint: "For those who have a Google AI plan. When it is off, jobs are done by Gemini Flash with your key, and Antigravity is called only for the hardest ones. When its quota ends, Flash goes on.",
+      work_model: "Antigravity model",
+      work_effort: "Effort",
+      work_model_auto: "Model: Antigravity decides",
+      work_effort_auto: "Effort: automatic",
+      work_effort_low: "Low",
+      work_effort_medium: "Medium",
+      work_effort_high: "High",
+      work_effort_xhigh: "Extra high",
+      agy_missing: "Antigravity is not installed.",
+      agy_signin: "Antigravity is installed, but not signed in.",
+      agy_ready: "Antigravity is ready.",
+      agy_quota: "{name}: {n}% of the quota left, renewed on {when}.",
+      agy_checking: "Asking Antigravity...",
+      agy_install: "Install Antigravity",
+      agy_login: "Sign in",
+      agy_installing: "Installing Antigravity: it takes a minute or two...",
+      agy_signing_in: "Sign in with Google in the page that has opened in your browser.",
+      agy_error_install: "Antigravity was not installed. Try again, or install it from antigravity.google.",
+      agy_error_login: "Antigravity is installed, but the sign-in was not completed. Try again.",
+      agy_done: "Antigravity is installed and ready.",
+      servers_title: "Servers (SSH)",
+      servers_hint: "Say \"on the server…\" with the name you give here. Gemini learns only the name: address and key stay on this computer. Password sign-in is not supported.",
+      server_add: "Add a server",
+      server_test: "Test",
+      server_remove: "Remove",
+      server_name: "Name, e.g. website",
+      server_host: "Address",
+      server_user: "User",
+      server_port: "Port",
+      server_key: "Path of the private key file",
+      server_testing: "Connecting...",
+      server_ok: "It works. {detail}",
+      server_fail_refused_key: "The server refuses the key: check user and file. A key with a passphrase works only if ssh-agent has it.",
+      server_fail_changed: "Careful: the server's identity is not the one of last time. If you have not reinstalled it, do not go on.",
+      server_fail_unknown_host: "That address does not exist.",
+      server_fail_silent: "The server does not answer: it may be off, or the port may be closed.",
+      server_fail_open_key: "ssh refuses the key file, because other users of this computer can read it.",
+      server_fail_bad_key: "That file is not a private key in OpenSSH format. PuTTY's .ppk files must be converted.",
+      server_err_name: "Give every server a name of letters and numbers.",
+      server_err_host: "The address of a server is not valid.",
+      server_err_user: "The user of a server is not valid.",
+      server_err_port: "The port must be a number from 1 to 65535.",
+      server_err_key: "The key file does not exist: write its whole path.",
+      server_err_key_public: "That is the public key: choose the file without .pub.",
+      server_err_key_content: "Write the path of the key file, not its content.",
+      server_err_twice: "Two servers have the same name.",
+      job_ended_done: "Job finished: {task}",
+      job_ended_failed: "The job was not completed: {task}",
+      job_question: "A job is asking: {question}",
+      welcome_agy: "Install <strong>Antigravity</strong> too (optional): Google's assistant for programming, useful for big projects and if you have a Google AI plan. After this window it asks you to sign in.",
       welcome_title: "Welcome to LiveGravity",
       welcome_skip: "Later",
       welcome_lead: "Only one thing is missing: a Gemini key. It is free and takes a minute. Everything else is already set.",
@@ -96,7 +150,7 @@
       end_session: "End Session",
       end_session_tip: "Disconnect Live, stop screen share and mic",
       emergency_stop: "Emergency Stop",
-      emergency_stop_tip: "Immediately abort running actions or agy tasks (Shift+Esc)",
+      emergency_stop_tip: "Stop everything at once, background jobs included (Shift+Esc)",
       panel_vision: "Live Vision & Voice",
       viewport_empty: "No active screen share.<br />Press <strong>Start assistant</strong>: voice, microphone and screen in one click.",
       viewport_note: "The assistant sees the main screen only while sharing is on. Stop Screen hides it at any time.",
@@ -142,10 +196,10 @@
       check_models: "Check API Models",
       model_hint: "Leave it empty: the best model is chosen by itself, and another takes over when its quota ends. Use \"Check API Models\" to list Live models enabled on your key.",
       lbl_voice: "Preset Voice",
-      lbl_workspace: "Antigravity Workspace Folder (optional)",
+      lbl_workspace: "Folder where jobs work (optional)",
       workspace_placeholder: "e.g. C:\\Users\\you\\Projects\\MyApp",
       lbl_safety: "Default Safety Mode",
-      opt_confirm: "Manual confirmation for desktop / agy actions",
+      opt_confirm: "Confirm every action",
       opt_auto: "Automatic (execute immediately without confirmation)",
       save_env: "Save to .env",
       role_user: "YOU",
@@ -178,6 +232,60 @@
       sys_error: "ERROR: {msg}",
     },
     it: {
+      work_title: "Lavori in background",
+      work_hint: "Installare, configurare, programmare, server: LiveGravity li fa da solo, senza schermo, mentre tu continui con altro.",
+      work_always: "Usa sempre Antigravity",
+      work_always_hint: "Per chi ha un piano Google AI. Se è spento, i lavori li fa Gemini Flash con la tua chiave e Antigravity viene chiamato solo per i più difficili. Quando la sua quota finisce, continua Flash.",
+      work_model: "Modello di Antigravity",
+      work_effort: "Effort",
+      work_model_auto: "Modello: decide Antigravity",
+      work_effort_auto: "Effort: automatico",
+      work_effort_low: "Basso",
+      work_effort_medium: "Medio",
+      work_effort_high: "Alto",
+      work_effort_xhigh: "Molto alto",
+      agy_missing: "Antigravity non è installato.",
+      agy_signin: "Antigravity è installato, ma manca l'accesso.",
+      agy_ready: "Antigravity è pronto.",
+      agy_quota: "{name}: resta il {n}% della quota, si rinnova {when}.",
+      agy_checking: "Chiedo ad Antigravity...",
+      agy_install: "Installa Antigravity",
+      agy_login: "Accedi",
+      agy_installing: "Installo Antigravity: serve un minuto o due...",
+      agy_signing_in: "Accedi con Google nella pagina che si è aperta nel browser.",
+      agy_error_install: "Antigravity non è stato installato. Riprova, oppure installalo da antigravity.google.",
+      agy_error_login: "Antigravity è installato, ma l'accesso non è stato completato. Riprova.",
+      agy_done: "Antigravity è installato e pronto.",
+      servers_title: "Server (SSH)",
+      servers_hint: "Di' «sul server…» con il nome che dai qui. Gemini conosce solo il nome: indirizzo e chiave restano su questo computer. L'accesso con password non è supportato.",
+      server_add: "Aggiungi un server",
+      server_test: "Prova",
+      server_remove: "Togli",
+      server_name: "Nome, es. sito",
+      server_host: "Indirizzo",
+      server_user: "Utente",
+      server_port: "Porta",
+      server_key: "Percorso del file della chiave privata",
+      server_testing: "Mi collego...",
+      server_ok: "Funziona. {detail}",
+      server_fail_refused_key: "Il server rifiuta la chiave: controlla utente e file. Una chiave protetta da frase segreta funziona solo se è in ssh-agent.",
+      server_fail_changed: "Attenzione: l'identità del server non è quella dell'ultima volta. Se non l'hai reinstallato, non proseguire.",
+      server_fail_unknown_host: "Questo indirizzo non esiste.",
+      server_fail_silent: "Il server non risponde: può essere spento, oppure la porta è chiusa.",
+      server_fail_open_key: "ssh rifiuta il file della chiave, perché possono leggerlo altri utenti di questo computer.",
+      server_fail_bad_key: "Quel file non è una chiave privata in formato OpenSSH. I file .ppk di PuTTY vanno convertiti.",
+      server_err_name: "Dai a ogni server un nome di lettere e numeri.",
+      server_err_host: "L'indirizzo di un server non è valido.",
+      server_err_user: "L'utente di un server non è valido.",
+      server_err_port: "La porta deve essere un numero da 1 a 65535.",
+      server_err_key: "Il file della chiave non esiste: scrivi il percorso completo.",
+      server_err_key_public: "Quella è la chiave pubblica: scegli il file senza .pub.",
+      server_err_key_content: "Scrivi il percorso del file della chiave, non il suo contenuto.",
+      server_err_twice: "Due server hanno lo stesso nome.",
+      job_ended_done: "Lavoro finito: {task}",
+      job_ended_failed: "Lavoro non completato: {task}",
+      job_question: "Un lavoro chiede: {question}",
+      welcome_agy: "Installa anche <strong>Antigravity</strong> (facoltativo): l'assistente di Google per programmare, utile per progetti grandi e se hai un piano Google AI. Chiusa questa finestra ti chiederà l'accesso.",
       welcome_title: "Benvenuto in LiveGravity",
       welcome_skip: "Più tardi",
       welcome_lead: "Manca solo una cosa: una chiave di Gemini. È gratuita e serve un minuto. Tutto il resto è già pronto.",
@@ -263,7 +371,7 @@
       end_session: "Termina Sessione",
       end_session_tip: "Disconnette Live, spegne schermo e microfono",
       emergency_stop: "Stop Emergenza",
-      emergency_stop_tip: "Tronca subito azioni o task agy (Shift+Esc)",
+      emergency_stop_tip: "Ferma subito tutto, compresi i lavori in background (Shift+Esc)",
       panel_vision: "Visione & Voce Live",
       viewport_empty: "Nessuna condivisione attiva.<br />Premi <strong>Avvia assistente</strong>: voce, microfono e schermo con un clic.",
       viewport_note: "L'assistente vede lo schermo principale solo mentre è acceso. Con «Stop Schermo» lo nascondi quando vuoi.",
@@ -309,10 +417,10 @@
       check_models: "Verifica Modelli API",
       model_hint: "Lascialo vuoto: il modello migliore viene scelto da solo e, se finisce la quota, continua un altro. Usa \"Verifica Modelli API\" per leggere i modelli Live abilitati sulla tua chiave.",
       lbl_voice: "Voce Predefinita",
-      lbl_workspace: "Cartella Workspace Antigravity (opzionale)",
+      lbl_workspace: "Cartella in cui lavorare (facoltativa)",
       workspace_placeholder: "es. C:\\Users\\tuo\\Progetti\\MyApp",
       lbl_safety: "Modalità Sicurezza Predefinita",
-      opt_confirm: "Conferma manuale per azioni desktop / agy",
+      opt_confirm: "Conferma ogni azione",
       opt_auto: "Automatica (esegui subito senza conferma)",
       save_env: "Salva su .env",
       role_user: "TU",
@@ -639,6 +747,180 @@
     });
   }
 
+  // Jobs in the background: who does them, and the user's servers
+  const work = {
+    info: null,
+    running: 0,
+    chosen: { model: "", effort: "" },
+    el: (id) => document.getElementById(id),
+
+    showChoice(status) {
+      work.el("cfgAlwaysAgy").checked = Boolean(status.always_antigravity);
+      work.chosen = { model: status.agy_model || "", effort: status.agy_effort || "" };
+      work.el("welcomeAgyItem").hidden = Boolean(status.agy_available);
+      work.render();
+    },
+
+    options(select, pairs, value) {
+      select.innerHTML = "";
+      pairs.forEach(([id, label]) => {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = label;
+        select.appendChild(opt);
+      });
+      select.value = pairs.some(([id]) => id === value) ? value : "";
+    },
+
+    render() {
+      const info = work.info;
+      const button = work.el("agyInstallBtn");
+      const phase = info && info.install ? info.install.phase : "idle";
+      const busy = phase === "installing" || phase === "signing_in";
+      let text = t("agy_checking");
+      if (busy) text = t(`agy_${phase}`);
+      else if (info && phase === "error" && !info.signed_in) text = t(`agy_error_${info.install.reason}`);
+      else if (info && !info.installed) text = t("agy_missing");
+      else if (info && !info.signed_in) text = t("agy_signin");
+      else if (info) {
+        const model = info.models.find((m) => m.id === work.el("cfgAgyModel").value);
+        const group = info.quota.find((g) => (model ? g.models.includes(model.name) : true));
+        text = group
+          ? t("agy_quota", { name: group.name, n: Math.round(group.left * 100), when: new Date(group.resets).toLocaleString(state.lang === "it" ? "it-IT" : "en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit" }) })
+          : t("agy_ready");
+      }
+      work.el("agyState").textContent = text;
+      button.hidden = !info || busy || info.signed_in;
+      button.textContent = info && info.installed ? t("agy_login") : t("agy_install");
+      const ready = Boolean(info && info.models.length);
+      work.el("agyChoices").hidden = !ready;
+    },
+
+    renderChoices() {
+      const models = (work.info && work.info.models) || [];
+      work.options(work.el("cfgAgyModel"), [["", t("work_model_auto")], ...models.map((m) => [m.id, m.name])], work.chosen.model);
+      work.renderEfforts(work.chosen.effort);
+      work.el("cfgAgyModel").setAttribute("aria-label", t("work_model"));
+      work.el("cfgAgyEffort").setAttribute("aria-label", t("work_effort"));
+    },
+
+    renderEfforts(value) {
+      const model = ((work.info && work.info.models) || []).find((m) => m.id === work.el("cfgAgyModel").value);
+      const efforts = model ? model.efforts : ["low", "medium", "high"];
+      work.options(work.el("cfgAgyEffort"), [["", t("work_effort_auto")], ...efforts.map((e) => [e, t(`work_effort_${e}`)])], value);
+      work.el("cfgAgyEffort").disabled = !efforts.length;
+      work.render();
+    },
+
+    async load() {
+      work.render();
+      try {
+        work.info = await apiFetch("/api/work");
+        work.renderChoices();
+      } catch (_) { /* the page still works without */ }
+    },
+
+    async install() {
+      work.info = { ...(work.info || { installed: false, signed_in: false, models: [], quota: [] }) };
+      let before = "";
+      try {
+        work.info.install = await apiFetch("/api/work/install", { method: "POST" });
+        while (["installing", "signing_in"].includes(work.info.install.phase)) {
+          if (work.info.install.phase !== before) showToast(t(`agy_${work.info.install.phase}`), "ok", 12000);
+          before = work.info.install.phase;
+          work.render();
+          await new Promise((next) => window.setTimeout(next, 2000));
+          work.info = await apiFetch("/api/work");
+        }
+        const done = work.info.install.phase === "done";
+        showToast(t(done ? "agy_done" : `agy_error_${work.info.install.reason}`), done ? "ok" : "error", 9000);
+        work.renderChoices();
+        await refreshStatus();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    },
+
+    addServer(server) {
+      const row = document.createElement("div");
+      row.className = "server-row";
+      [["name", 2], ["host", 2], ["user", 1], ["port", 0], ["key", 4]].forEach(([field, grow]) => {
+        const input = document.createElement("input");
+        input.className = "input";
+        input.dataset.field = field;
+        input.placeholder = t(`server_${field}`);
+        input.setAttribute("aria-label", t(`server_${field}`));
+        input.value = server[field] || (field === "port" ? "22" : "");
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.style.flex = grow ? `${grow} 1 ${field === "key" ? 200 : 90}px` : "0 0 58px";
+        row.appendChild(input);
+      });
+      const said = document.createElement("span");
+      said.className = "field-hint";
+      const button = (key, run) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn btn-xs";
+        b.textContent = t(key);
+        b.addEventListener("click", run);
+        row.appendChild(b);
+        return b;
+      };
+      const test = button("server_test", async () => {
+        test.disabled = true;
+        said.textContent = t("server_testing");
+        if (await work.saveServers()) {
+          const name = row.querySelector("[data-field=name]").value.trim();
+          const res = await apiFetch("/api/servers/test", { method: "POST", body: JSON.stringify({ name }) }).catch((err) => ({ ok: false, detail: err.message }));
+          said.textContent = res.ok ? t("server_ok", { detail: res.detail }) : res.reason ? t(`server_fail_${res.reason}`) : res.detail;
+        } else said.textContent = "";
+        test.disabled = false;
+      });
+      button("server_remove", () => row.remove());
+      row.appendChild(said);
+      work.el("serverRows").appendChild(row);
+      return row;
+    },
+
+    async loadServers() {
+      work.el("serverError").textContent = "";
+      const { servers } = await apiFetch("/api/servers");
+      work.el("serverRows").innerHTML = "";
+      servers.forEach((s) => work.addServer(s));
+      work.shownServers = JSON.stringify(work.readServers());
+    },
+
+    readServers() {
+      return [...work.el("serverRows").children]
+        .map((row) => Object.fromEntries([...row.querySelectorAll("input")].map((i) => [i.dataset.field, i.value.trim()])))
+        .filter((s) => s.name || s.host || s.user || s.key);
+    },
+
+    async saveServers() {
+      const servers = work.readServers();
+      work.el("serverError").textContent = "";
+      if (JSON.stringify(servers) === work.shownServers) return true;
+      try {
+        await apiFetch("/api/servers", { method: "POST", body: JSON.stringify({ servers }) });
+        work.shownServers = JSON.stringify(servers);
+        return true;
+      } catch (err) {
+        const known = ["name", "host", "user", "port", "key", "key_public", "key_content", "twice"].find((k) => err.message === k);
+        work.el("serverError").textContent = known ? t(`server_err_${known}`) : err.message;
+        work.el("serverError").scrollIntoView({ block: "center" });
+        return false;
+      }
+    },
+  };
+  work.el("cfgAgyModel").addEventListener("change", () => work.renderEfforts(work.el("cfgAgyEffort").value));
+  work.el("agyInstallBtn").addEventListener("click", () => work.install());
+  work.el("serverAddBtn").addEventListener("click", () => work.addServer({}).querySelector("input").focus());
+  // Closing the window ends the program, and the job with it: the browser asks whether that is wanted
+  window.addEventListener("beforeunload", (ev) => {
+    if (work.running > 0) ev.preventDefault();
+  });
+
   function applyStatus(status) {
     state.config = status;
     el.modelLabel.textContent = status.model || "--";
@@ -680,6 +962,7 @@
     el.cfgVoice.value = status.voice || "Kore";
     el.cfgWorkspace.value = status.agy_workspace || "";
     el.cfgSafety.value = status.safety_mode || "confirm";
+    work.showChoice(status);
     el.cfgApiKeyHint.textContent = status.has_api_key
       ? t("key_configured", { masked: status.api_key_masked })
       : t("key_missing");
@@ -1368,11 +1651,26 @@
           });
           break;
         case "tool_event":
+          if (msg.tool === "work" && msg.status === "running" && !state.toolLogMap.has(msg.call_id)) work.running += 1;
           if (msg.status && msg.status !== "pending_approval") {
             state.approvalQueue = state.approvalQueue.filter((q) => q.call_id !== msg.call_id);
             renderApprovalBanner();
           }
           upsertToolLog(msg);
+          break;
+        case "approval_closed":
+          state.approvalQueue = state.approvalQueue.filter((q) => q.call_id !== msg.call_id);
+          renderApprovalBanner();
+          upsertToolLog({ call_id: msg.call_id, tool: "work_step", status: msg.approved ? "completed" : "rejected" });
+          break;
+        case "job_question":
+          showToast(t("job_question", { question: msg.question }), "warn", 20000);
+          break;
+        case "job_ended":
+          work.running = Math.max(0, work.running - 1);
+          showToast(t(msg.status === "done" ? "job_ended_done" : "job_ended_failed", { task: msg.task.slice(0, 90) }), msg.status === "done" ? "ok" : "warn", 9000);
+          appendTranscript("sys", [msg.report, ...(msg.notes || [])].join(" "));
+          sealTranscriptTurn();
           break;
         case "safety_mode_updated":
           setSafetyUi(msg.mode);
@@ -1500,6 +1798,8 @@
   }
 
   function openSettingsModal() {
+    work.load();
+    work.loadServers().catch(() => {});
     state.lastFocusBeforeModal = document.activeElement;
     el.cfgApiKey.value = "";
     el.cfgApiKey.type = "password";
@@ -1691,7 +1991,14 @@
     apiFetch("/api/open-key-page", { method: "POST" }).catch(() => window.open(link.href, "_blank", "noopener"));
   });
   ["welcomeSkipBtn", "welcomeCloseBtn"].forEach((id) => {
-    document.getElementById(id).addEventListener("click", () => el.welcomeModal.classList.remove("open"));
+    document.getElementById(id).addEventListener("click", () => {
+      el.welcomeModal.classList.remove("open");
+      const box = work.el("welcomeAgy");
+      if (id === "welcomeCloseBtn" && box.checked) {
+        box.checked = false;
+        work.install();
+      }
+    });
   });
   document.getElementById("welcomeExtBtn").addEventListener("click", () => {
     apiFetch("/api/open-folder", { method: "POST", body: JSON.stringify({ what: "extension" }) }).catch((err) => showToast(err.message, "error"));
@@ -1878,11 +2185,15 @@
         gemini_voice: el.cfgVoice.value,
         language: state.lang,
         agy_workspace: el.cfgWorkspace.value.trim(),
+        always_antigravity: work.el("cfgAlwaysAgy").checked,
+        agy_model: work.el("cfgAgyModel").value,
+        agy_effort: work.el("cfgAgyEffort").value,
         safety_mode: el.cfgSafety.value,
       };
       const apiKey = el.cfgApiKey.value.trim();
       if (apiKey) payload.gemini_api_key = apiKey;
 
+      if (!(await work.saveServers())) return;
       const updated = await apiFetch("/api/config", {
         method: "POST",
         body: JSON.stringify(payload),

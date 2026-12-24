@@ -91,7 +91,7 @@ async def shell_run(
                     return {
                         "status": "error",
                         "error": f"Command timed out after {timeout}s and was stopped, with everything it had started. "
-                        "Start programs that must stay open with Start-Process.",
+                        "Start programs that must stay open with Start-Process; what needs minutes is a job for work_start.",
                         "shell": sh,
                         "command": clean_cmd,
                         "stdout": _clip(_read(out)),
