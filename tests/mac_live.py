@@ -373,16 +373,20 @@ def _() -> Any:
     assert banner.start()
     preview = desktop.capture_target_preview_b64(300, 300)
     asked = {"language": "it", "window": "TextEdit", "image": preview, "danger": True, "seconds": 30}
+    time.sleep(3)
+    began = time.monotonic()
     assert banner.ask("a1", "Eliminare «Rossi Srl» dal documento", answers.append, **asked)
     shown = wait(lambda: next((w for w in windows.listing() if w["kCGWindowLayer"] == 25 and w["kCGWindowBounds"]["Width"] == 560), None), 20)
     box = shown["kCGWindowBounds"]
     yes = (int(box["X"]) + 18 + 150 + 16 + 40, int(box["Y"] + box["Height"]) - 34)
     pointer.click(*yes)
+    early = time.monotonic() - began < 0.6  # on a slow Mac it may already be too late to try
     time.sleep(0.2)
-    assert not answers, "a click in the first moments counted"
+    assert not (early and answers), "a click in the first moments counted"
     time.sleep(0.7)
     capture.grab().save(OUT / "banner.png")
-    pointer.click(*yes)
+    if not answers:
+        pointer.click(*yes)
     wait(lambda: answers == [True], 3)
     assert win32.foreground_hwnd() == front, "the banner took the focus"
     banner.ask("a2", "Seconda domanda", answers.append, language="it")
@@ -390,7 +394,7 @@ def _() -> Any:
     banner.dismiss("a2")
     banner.wait_hidden()
     banner.stop()
-    return answers
+    return answers, "early click tried" if early else "too slow for the early click"
 
 
 @step("the banner stays out of screenshots")

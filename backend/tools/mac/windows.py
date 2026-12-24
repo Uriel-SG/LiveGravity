@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 import Quartz as Q
-from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
+from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication, NSWorkspace
 
 from backend.tools.mac import ax, clipboard, pointer
 
@@ -176,6 +176,14 @@ def app_windows() -> list[dict[str, Any]]:
         title = str(info.get("kCGWindowName") or owner)[:140]
         out.append({"hwnd": number, "title": title, "app": owner, "is_active": number == front, "minimized": False, "rect": list(rect)})
     return out + _minimized({w["hwnd"] for w in out})
+
+
+def prepare() -> None:
+    """At the start of a conversation: the programs already open that need a while to describe their content are told now."""
+    for app in NSWorkspace.sharedWorkspace().runningApplications():
+        if app.activationPolicy() == 0:
+            pid = int(app.processIdentifier())
+            ax.ask_for_content(pid, program(pid) in BROWSER_PROCESSES)
 
 
 def child_windows(_hwnd: int, _class_prefix: str) -> list[int]:

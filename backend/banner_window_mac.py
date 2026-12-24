@@ -166,7 +166,7 @@ class Banner(NSObject):
 
     @objc.python_method
     def show(self, ask):
-        self.armed_at = time.monotonic() + ARM_SECONDS
+        self.armed_at = time.monotonic() + 3600
         image = None
         if ask.get("image"):
             data = base64.b64decode(str(ask["image"]).partition(",")[2])
@@ -209,6 +209,7 @@ class Banner(NSObject):
         self.paint()
         self.count()
         self.panel.orderFrontRegardless()
+        self.armed_at = time.monotonic() + ARM_SECONDS  # from when it can be seen, not from when it was asked
         if ask.get("sound", True) and (chime := NSSound.soundNamed_("Glass")):
             chime.play()
 

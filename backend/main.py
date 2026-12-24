@@ -438,6 +438,10 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
         # Shift+Esc must work while the assistant is driving another window, not only in this tab.
         panic = win32.PanicHotkey(lambda: asyncio.run_coroutine_threadsafe(on_panic(), loop))
         await asyncio.to_thread(panic.start)
+        if win32.IS_MAC:
+            from backend.tools.mac import windows
+
+            await asyncio.to_thread(windows.prepare)
         await asyncio.to_thread(app.state.approval_banner.start)  # opened hidden, so that the first request is immediate
         try:
             await bridge.run()

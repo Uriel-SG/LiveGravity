@@ -61,6 +61,7 @@ MAX_CONTROLS, MAX_SECONDS = 4000, 2.5
 _everywhere = AXUIElementCreateSystemWide()
 AXUIElementSetMessagingTimeout(_everywhere, 1.5)  # a frozen program must not freeze us
 _woken: set[int] = set()
+_asked: dict[int, float] = {}
 
 
 def allowed() -> bool:
@@ -152,22 +153,28 @@ def put(element: Any, name: str, value: Any) -> bool:
 # ------------------------------------------------------------------ controls
 
 
+def ask_for_content(pid: int, is_browser: bool) -> bool:
+    """Chrome and the programs made with it describe their content only to those who ask, and Chrome waits two seconds before
+    believing it. True when this program is one of them."""
+    if pid not in _asked:
+        app = application(pid)
+        yes = put(app, "AXManualAccessibility", True)
+        if is_browser:
+            yes = put(app, "AXEnhancedUserInterface", True) or yes
+        _asked[pid] = time.monotonic() if yes else 0.0
+    return _asked[pid] > 0
+
+
 def wake(pid: int, is_browser: bool, window: Any) -> None:
-    """Chrome and the programs made with it describe their content only to those who ask for it, and take a moment."""
-    if pid in _woken:
+    """Waits for that content, once for each program."""
+    if pid in _woken or not ask_for_content(pid, is_browser):
         return
     _woken.add(pid)
-    app = application(pid)
-    done = put(app, "AXManualAccessibility", True)
-    if is_browser:
-        done = put(app, "AXEnhancedUserInterface", True) or done
-    until = time.monotonic() + (2.5 if done else 0)
-    while time.monotonic() < until:
-        time.sleep(0.15)
+    while time.monotonic() - _asked[pid] < 5:
         page = first(window, "AXWebArea") if window is not None else None
         if page is not None and children(page):
-            time.sleep(0.15)
             return
+        time.sleep(0.15)
 
 
 def _text(value: Any) -> str:
