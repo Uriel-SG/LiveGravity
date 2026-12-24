@@ -337,6 +337,8 @@
     micEnabled: false,
     playCtx: null,
     nextPlayTime: 0,
+    speaking: false,
+    speakingTimer: 0,
     activeAudioNodes: new Set(),
     approvalQueue: [],
     toolLogs: [],
@@ -883,6 +885,19 @@
       state.activeAudioNodes.delete(src);
     };
     src.start(startAt);
+    noteSpeaking((state.nextPlayTime - now) * 1000);
+  }
+
+  // The bridge needs to know when the voice is really over: audio arrives faster than it is played.
+  function noteSpeaking(ms) {
+    clearTimeout(state.speakingTimer);
+    const tell = (on) => {
+      if (state.speaking === on || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+      state.speaking = on;
+      state.ws.send(JSON.stringify({ type: "speaking", on }));
+    };
+    if (ms > 0) tell(true);
+    state.speakingTimer = setTimeout(() => tell(false), Math.max(0, ms));
   }
 
   function flushAudioPlayback() {
@@ -892,6 +907,7 @@
     state.activeAudioNodes.clear();
     state.speech.reset();
     state.nextPlayTime = 0;
+    noteSpeaking(0);
   }
 
   function sendPrefixedBinary(prefix, payloadBuffer) {
@@ -1204,6 +1220,7 @@
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${window.location.host}/ws/live`);
     ws.binaryType = "arraybuffer";
+    state.speaking = false;
     state.ws = ws;
 
     ws.addEventListener("open", () => {

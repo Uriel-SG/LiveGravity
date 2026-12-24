@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -308,6 +309,12 @@ async def dom_navigate(url: str, port: int = DEFAULT_CDP_PORT, same_tab: bool = 
     clean = (url or "").strip()
     if not clean:
         raise ValueError("url must not be empty.")
+    if re.match(r"(?:file:|[a-z]:[\\/])", clean, re.IGNORECASE):
+        return {
+            "status": "error",
+            "error": "This is a file on the PC, which the browser bridge cannot read. Show it with desktop_open_app_or_url, read or change it with "
+            "shell_run.",
+        }
     if not clean.lower().startswith(("http://", "https://")):
         clean = "https://" + clean
     if extension_bridge.is_connected():

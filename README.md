@@ -75,6 +75,7 @@ From version 2.2 on, the extension updates itself when LiveGravity does; before 
 | :--- | :--- |
 | **Mail** (Gmail, Outlook) | Searches, reads, answers keeping signature and quoted text. New mails open as drafts through the service's own address, so recipient, subject and text arrive exact |
 | **Chat** (WhatsApp, Telegram, Teams) | On the web or in the installed app. Checks that the message really appeared in the conversation. When a name fits two people it asks, in every safety mode |
+| **Voice messages** (Telegram, WhatsApp, Signal) | "Send Anna a voice message saying I arrive at ten": LiveGravity presses the microphone, says it with its own voice and sends. Or it records you, and sends when you pause. Its voice goes from the speakers to the PC's microphone, so it does not work with headphones |
 | **Meetings** (Google Calendar and Meet, Outlook, Teams) | Day, time and guests are filled in exactly; the date is said aloud with its weekday; dates in the past are refused |
 | **Web** | Searches and reads pages for you, naming the sites. The page you are working on is never replaced: other sites open in a new tab |
 | **Excel** | Reads and writes cells, formulas, rows, formats, sorting, charts, sheets; exports to PDF. Has its own undo, because Excel forgets `Ctrl+Z` when a program changes a cell |
@@ -366,7 +367,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | Area | Tools |
 | :--- | :--- |
 | Read the screen | `desktop_get_info`, `desktop_read_screen`, `desktop_list_elements`, `desktop_som_snapshot`, `desktop_verify_screen` |
-| Mouse and keyboard | `desktop_click_element`, `desktop_click_mark`, `desktop_fill_mark`, `desktop_locate_and_click`, `desktop_click`, `desktop_move`, `desktop_drag`, `desktop_scroll`, `desktop_type_text`, `desktop_select_text`, `desktop_press_hotkey`, `desktop_run_sequence` |
+| Mouse and keyboard | `desktop_click_element`, `desktop_click_mark`, `desktop_fill_mark`, `desktop_locate_and_click`, `desktop_click`, `desktop_move`, `desktop_drag`, `voice_message`, `desktop_scroll`, `desktop_type_text`, `desktop_select_text`, `desktop_press_hotkey`, `desktop_run_sequence` |
 | Windows and apps | `desktop_open_app_or_url`, `desktop_list_windows`, `desktop_focus_window`, `desktop_close_window` |
 | Web | `web_search`, `dom_read_page`, `dom_list_elements`, `dom_click`, `dom_fill`, `dom_navigate`, `dom_list_tabs`, `dom_switch_tab`, `browser_navigate` |
 | Mail, chat, meetings | `open_draft`, plus the web and desktop tools |
@@ -407,6 +408,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 - Only the **primary monitor** is captured and clicked.
 - Programs running **as administrator** ignore input from a normal process.
 - Picture-only windows are tested on the practice ERP, not yet in a real Remote Desktop session: try a test server first.
+- Voice messages have been tested on stand-in buttons (hold and click), not in the real chat programs. In WhatsApp Web, the browser's echo cancellation may weaken LiveGravity's own voice.
 - Gmail, Outlook, WhatsApp, Telegram, Teams and Notion have been tested on stand-in pages with the same kinds of editors, not on real accounts: check the first messages before trusting it.
 - Google's own search answers need a paid Gemini plan; with a free key the search goes through your browser.
 - Screen frames arrive about once a second: quizzes and turn-based games are possible, action games are not.

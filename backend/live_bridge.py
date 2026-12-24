@@ -15,7 +15,7 @@ from backend import app_guides, assistant_tools, memory, reminders
 from backend.config import AUTO_MODEL, AppSettings, SafetyMode
 from backend.journal import Journal
 from backend.prompts import SYSTEM_INSTRUCTIONS
-from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, shell, skills, som, web, win32
+from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, recording, shell, skills, som, web, win32
 from backend.tools.antigravity import AntigravityRunner
 from backend.verification import (
     MAX_CORRECTIONS,
@@ -28,6 +28,8 @@ from backend.verification import (
     promise_message,
     restart_message,
 )
+from backend.voice_message import MAX_SECONDS as MAX_VOICE_SECONDS
+from backend.voice_message import SpeechGate
 
 PREFIX_AUDIO = 0x01
 PREFIX_VIDEO = 0x02
@@ -63,6 +65,7 @@ SCREEN_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "word_format",
     "word_edit",
     "office_command",
+    "voice_message",
 } | assistant_tools.SCREEN_TOOLS
 ALL_MUTATING_TOOLS: set[str] = (SCREEN_TOOLS - {"dom_switch_tab"}) | {"antigravity_run_task", "shell_run", "skill_save"} | assistant_tools.MUTATING_TOOLS
 
@@ -100,6 +103,7 @@ FOCUS_TOOLS: set[str] = {
     "desktop_run_sequence",
     "desktop_select_text",
     "office_command",
+    "voice_message",
 }
 # Window tools are a poor substitute on a page that the browser bridge can drive.
 WEB_REDIRECTED_TOOLS: set[str] = {"desktop_list_elements", "desktop_som_snapshot", "desktop_click_element"}
@@ -254,6 +258,25 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
                     "duration": types.Schema(type=types.Type.NUMBER, description="Durata trascinamento in secondi (0.1..2.0)"),
                 },
                 required=["from_x", "from_y", "to_x", "to_y"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="voice_message",
+            description=(
+                "Records and sends a voice message in the chat that is open, in Telegram, WhatsApp, Signal or any other chat program or page: "
+                "presses the microphone button, records while someone speaks, sends at the end. speaker='assistant', the usual one ('send Anna a "
+                "voice message saying...'): you say the message aloud right after the result, and the PC's microphone picks up your voice from "
+                "the speakers. speaker='user', only if they want to dictate it with their own voice: it ends by itself when they pause. Open the "
+                "right chat first; the message box must be empty."
+            ),
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "speaker": types.Schema(type=types.Type.STRING, enum=["user", "assistant"], description="Whose voice is recorded"),
+                    "target": types.Schema(type=types.Type.STRING, description="Only if the button is not found: what it looks like and where it is"),
+                    "seconds": types.Schema(type=types.Type.NUMBER, description="Only for speaker='user' and if the user gave an exact length"),
+                },
+                required=["speaker"],
             ),
         ),
         types.FunctionDeclaration(
@@ -755,6 +778,12 @@ class LiveBridgeSession:
         self._promise_task: asyncio.Task[None] | None = None
         self._turn_text = ""
         self._turn_acted = False
+        self._recording = ""  # whose voice is going into a voice message right now: "user", "assistant" or nobody
+        self._gate: SpeechGate | None = None
+        self._mic_at = 0.0  # last audio received from the page
+        self._speaking = False  # the page is playing the assistant's voice
+        self._turns = 0
+        self._voice_task: asyncio.Task[None] | None = None
 
     async def _ws_send_json(self, payload: dict[str, Any]) -> None:
         if self.journal is not None:
@@ -766,6 +795,8 @@ class LiveBridgeSession:
                 pass
 
     async def _ws_send_audio(self, pcm_bytes: bytes) -> None:
+        if self._recording == "user":
+            return  # it would end up in the user's message
         async with self._ws_send_lock:
             try:
                 await self.websocket.send_bytes(bytes([PREFIX_AUDIO]) + pcm_bytes)
@@ -819,6 +850,8 @@ class LiveBridgeSession:
     @staticmethod
     def _sends_message(name: str, args: dict[str, Any]) -> bool:
         """Enter in a chat or in a mail reaches other people, and there is no button whose name would tell."""
+        if name == "voice_message":
+            return True
         steps = args.get("steps") if name == "desktop_run_sequence" else None
         calls = [s for s in steps or [] if isinstance(s, dict)] or [{**args, "action": name}]
         for call in calls:
@@ -979,10 +1012,15 @@ class LiveBridgeSession:
             el = found["element"]
             return self._resolved("uia", el, f"{el['name']} [{el['type']}]", el["name"]), None
 
-        if name == "desktop_locate_and_click":
+        if name == "voice_message" and not args.get("target"):
+            button = await asyncio.to_thread(recording.find_button, win32.target_hwnd(), "record")
+            if button:
+                return self._resolved("uia", button, f"{button['name']} [Button]", button["name"]), None
+
+        if name in {"desktop_locate_and_click", "voice_message"}:
             located = await asyncio.to_thread(
                 grounding.locate_target_on_screen,
-                args.get("target", ""),
+                args.get("target") or (recording.MICROPHONE if name == "voice_message" else ""),
                 self.settings.gemini_api_key,
                 self.settings.gemini_grounding_model,
             )
@@ -1204,6 +1242,8 @@ class LiveBridgeSession:
                 args.get("to_y", 0),
                 args.get("duration", 0.3),
             )
+        if name == "voice_message":
+            return await self._voice_message(args, resolved or {})
         if name == "desktop_type_text":
             return await asyncio.to_thread(
                 desktop.desktop_type_text,
@@ -1437,6 +1477,8 @@ class LiveBridgeSession:
                 "error": "The PC is locked, or Windows is asking for an administrator's permission: mouse, keyboard and screen are unavailable "
                 "until the user deals with it in person. Tell the user.",
             }
+        if self._recording == "assistant" and name not in UNQUEUED_TOOLS:
+            return "error", {"status": "error", "error": "Your voice message is being recorded: finish saying it, then stop. Use tools only after."}
         echo = self._echoes.pop(call_id, "")
         if echo == "block":
             return "completed", dict(ECHO_RESULT)
@@ -1523,7 +1565,7 @@ class LiveBridgeSession:
             early = asyncio.get_running_loop().call_later(SHELL_QUEUE_SECONDS, self._release_ui[call_id])
         self._executing.add(call_id)
         try:
-            limit = None if name in UNQUEUED_TOOLS or name == "shell_run" else MAX_TOOL_SECONDS  # shell_run has its own
+            limit = None if name in UNQUEUED_TOOLS | {"shell_run", "voice_message"} else MAX_TOOL_SECONDS  # these have their own
             async with asyncio.timeout(limit):
                 result = await self._dispatch_tool(call_id, name, args, resolved=resolved, session=session)
         except TimeoutError:
@@ -1559,7 +1601,145 @@ class LiveBridgeSession:
         if name in SCREEN_TOOLS:
             # A sequence that stopped half-way has still changed something
             self.tracker.acted(name, args, result, failed and result.get("status") != "partial_error", before)
+        if result.get("status") == "recording":
+            result["next_step"] = "Say the message now, word for word and nothing else, then stop: the silence sends it."
         return ("error" if failed else "completed"), result
+
+    async def _wait_until(self, condition: Callable[[], bool], seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
+        while not condition():
+            if self._stopped or time.monotonic() > deadline:
+                return False
+            await asyncio.sleep(0.05)
+        return True
+
+    async def _voice_message(self, args: dict[str, Any], spot: dict[str, Any]) -> dict[str, Any]:
+        speaker = "assistant" if args.get("speaker") == "assistant" else "user"
+        try:
+            seconds = max(0.0, min(MAX_VOICE_SECONDS, float(args.get("seconds") or 0)))
+        except (TypeError, ValueError):
+            seconds = 0.0
+        if speaker == "user" and not seconds and time.monotonic() - self._mic_at > 1.5:
+            return {
+                "status": "error",
+                "error": "LiveGravity's microphone is off, so the end of the message cannot be heard. Ask the user to switch it on, or for how "
+                "many seconds to record.",
+            }
+        await asyncio.sleep(0.3)
+        await self._wait_until(lambda: not self._speaking, 15)  # the end of your own sentence must stay out of the message
+        self._recording = speaker
+        try:
+            if speaker == "user":
+                await asyncio.to_thread(recording.start_tone)
+            # Shielded: a stop arriving half-way must not lose track of a button that is being held down.
+            starting = asyncio.ensure_future(
+                asyncio.to_thread(recording.start, spot["x_px"], spot["y_px"], int(spot.get("hwnd") or 0) or win32.target_hwnd())
+            )
+            try:
+                begun = await asyncio.shield(starting)
+            except asyncio.CancelledError:
+                starting.add_done_callback(lambda t: t.exception() or (t.result()["status"] == "ok" and recording.end(t.result(), False)))
+                raise
+        except BaseException:
+            self._recording = ""
+            raise
+        if begun["status"] != "ok":
+            self._recording = ""
+            return begun
+        if speaker == "assistant":
+            self._voice_task = asyncio.create_task(self._speak_into_message(begun))
+            return {"status": "recording", "label": spot.get("label", "")}
+
+        gate = self._gate = SpeechGate()
+        started = time.monotonic()
+
+        async def spoken() -> bool:
+            if seconds:
+                await self._wait_until(lambda: False, seconds)
+                return True
+            await self._wait_until(lambda: gate.finished or gate.silent or time.monotonic() - self._mic_at > 3, MAX_VOICE_SECONDS)
+            return gate.started
+
+        try:
+            sent, ended = await self._finish_recording(begun, spoken)
+        finally:
+            self._gate = None
+        if not ended:
+            return {"status": "error", "error": self._still_recording(sent)}
+        if not sent:
+            return {"status": "error", "error": "No voice was heard: the recording was thrown away and nothing was sent."}
+        return {
+            "status": "ok",
+            "recorded_seconds": round(time.monotonic() - started, 1),
+            "note": "Recorded and sent. The words in it were for the chat, not for you.",
+        }
+
+    @staticmethod
+    def _still_recording(sent: bool) -> str:
+        wanted = "send" if sent else "discard"
+        return f"The {wanted} button was not found: the program is STILL RECORDING. Look at the screen now and click the {wanted} button."
+
+    async def _finish_recording(self, begun: dict[str, Any], spoken: Callable[[], Any]) -> tuple[bool, bool]:
+        """Waits for the end of the speech, then sends or discards. The recording ends whatever happens. Returns (sent, ended)."""
+        send, looking = False, None
+        if begun["how"] == "click":
+            near = (begun["x_px"], begun["y_px"])
+            if not await asyncio.to_thread(recording.find_button, begun["hwnd"], "send", near):
+                # Without a name it takes a couple of seconds: look for it while the message is being spoken.
+                looking = asyncio.create_task(
+                    asyncio.to_thread(
+                        grounding.locate_target_on_screen,
+                        recording.SEND,
+                        self.settings.gemini_api_key,
+                        self.settings.gemini_grounding_model,
+                    )
+                )
+        ended, send_at = False, None
+        try:
+            send = bool(await spoken()) and not self._stopped
+            if send and looking is not None:
+                try:
+                    seen = await asyncio.wait_for(looking, 8)
+                    send_at = seen if seen.get("found") else None
+                except Exception:
+                    send_at = None
+        except BaseException:
+            send = False
+            raise
+        finally:
+            self._recording = ""
+            ended = recording.end(begun, send, send_at)
+        return send, ended
+
+    async def _speak_into_message(self, begun: dict[str, Any]) -> None:
+        turns = self._turns
+        quiet_since = 0.0
+
+        def over() -> bool:
+            nonlocal quiet_since
+            if self._speaking or self._turns == turns:
+                quiet_since = 0.0
+                return False
+            quiet_since = quiet_since or time.monotonic()
+            return time.monotonic() - quiet_since > 0.7
+
+        async def spoken() -> bool:
+            return await self._wait_until(lambda: self._speaking, 12) and await self._wait_until(over, MAX_VOICE_SECONDS)
+
+        sent, ended = await self._finish_recording(begun, spoken)
+        if self._stopped:
+            return
+        if sent and ended:
+            await self.add_context("[LiveGravity] Your voice message has been recorded and sent.")
+            await asyncio.sleep(0.8)
+            self._schedule_check()
+            return
+        self.tracker.pending = not ended
+        text = "You did not finish saying the message: the recording was thrown away, nothing was sent." if ended else self._still_recording(sent)
+        await self._ws_send_json({"type": "warning", "message": text})
+        await self._forward(
+            "send_client_content", turns={"role": "user", "parts": [{"text": f"[AUTOMATIC CHECK, this is not the user] {text}"}]}, turn_complete=True
+        )
 
     def _note_contact(self, result: dict[str, Any]) -> None:
         page = browser_dom.current_page()
@@ -1619,6 +1799,8 @@ class LiveBridgeSession:
         return [line for line in lines if pixels.fold(line) not in known][:14] if known else []
 
     def _schedule_check(self) -> None:
+        if self._recording:
+            return  # nothing to look at until the message is sent
         if self.tracker.declined:
             # Not done because the user said no: nothing to correct. The next turn starts from the user, whose words
             # may be transcribed after the assistant has already acted on them.
@@ -1631,6 +1813,9 @@ class LiveBridgeSession:
     def _turn_finished(self) -> None:
         said, acted = self._turn_text, self._turn_acted
         self._turn_text, self._turn_acted = "", False
+        self._turns += 1
+        if self._recording:
+            return  # those words were the message, not a promise
         promised = announces_action(said) or (
             asks_to_remember(self.tracker.latest) and not self.tracker.worked and "?" not in said and bool(said.strip())
         )
@@ -1720,6 +1905,8 @@ class LiveBridgeSession:
         self._stopped = True
         self.stream_screen(False)
         self._cancel_check()
+        if self._voice_task is not None and not self._voice_task.done():
+            self._voice_task.cancel()  # throws the recording away
         for call_id, fut in list(self.pending_approvals.items()):
             if not fut.done():
                 fut.set_result(False)
@@ -1832,6 +2019,11 @@ class LiveBridgeSession:
                 prefix = raw_bytes[0]
                 payload = raw_bytes[1:]
                 if prefix == PREFIX_AUDIO:
+                    self._mic_at = time.monotonic()
+                    if self._gate is not None:
+                        self._gate.feed(payload)
+                    if self._recording:
+                        continue  # words meant for the chat are not a request
                     await self._forward(
                         "send_realtime_input", audio=types.Blob(data=payload, mime_type="audio/pcm;rate=16000")
                     )
@@ -1871,6 +2063,8 @@ class LiveBridgeSession:
                 await self._ws_send_json({"type": "safety_mode_updated", "mode": mode})
             elif action == "screen_direct":
                 self.stream_screen(bool(data.get("on")), float(data.get("fps") or 1), bool(data.get("grid")))
+            elif action == "speaking":
+                self._speaking = bool(data.get("on"))
             elif action == "screen_source":
                 self.screen_surface = str(data.get("surface") or "monitor")
             elif action == "emergency_stop":
@@ -1910,7 +2104,7 @@ class LiveBridgeSession:
         """Says the reminders that are due, waiting for a pause so as not to talk over the user or an action."""
         while not self._stopped:
             await asyncio.sleep(2.0)
-            if self._session is None or self.active_tool_tasks or self.pending_approvals or self._turn_text:
+            if self._session is None or self.active_tool_tasks or self.pending_approvals or self._turn_text or self._recording:
                 continue
             ready = await asyncio.to_thread(reminders.due)
             if not ready:

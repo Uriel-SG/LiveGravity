@@ -10,7 +10,8 @@ import re
 
 _CHAT_RULE = (
     "Two contacts may have similar names: open the exact one, then read the name at the TOP of the chat before writing. Several matches: "
-    "ask. Write the text first; press Enter only if the user asked to send. After sending, the message must appear in the chat."
+    "ask. Write the text first; press Enter only if the user asked to send. After sending, the message must appear in the chat. "
+    "Voice message: voice_message, with the message box empty."
 )
 _MAIL_RULE = (
     "Before sending read recipient, subject and text on the screen and have the user's agreement, unless they already said to send. "
@@ -44,6 +45,12 @@ GUIDES: tuple[tuple[str, str, str], ...] = (
         r"web\.telegram\.org|\bTelegram\b|telegram\.exe",
         "Telegram. The app draws its own window: use desktop_read_screen and desktop_som_snapshot. Search box at the top left ('Cerca' / "
         "'Search'), open the exact contact, message box at the bottom, Enter sends. " + _CHAT_RULE,
+    ),
+    (
+        "signal",
+        r"\bSignal\b|signal\.exe",
+        "Signal. Search the contact at the top left ('Cerca' / 'Search'), click the exact result, check the name at the top. Message box at the "
+        "bottom. " + _CHAT_RULE,
     ),
     (
         "teams",
