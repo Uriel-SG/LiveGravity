@@ -109,14 +109,20 @@ class _Meter:
     def stop(self) -> None: ...
 
 
+levels: list[float | None] = []
+
+
 @pytest.fixture
 def ends(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     done: list[bool] = []
     monkeypatch.setattr(recording, "start_tone", lambda: None)
     monkeypatch.setattr(recording, "start", lambda x, y, hwnd=0: {"status": "ok", "how": "hold", "x_px": x, "y_px": y, "hwnd": hwnd})
-    monkeypatch.setattr(recording, "end", lambda begun, send, send_at=None: done.append(send) or True)
+    monkeypatch.setattr(recording, "end", lambda begun, send, locate=None: done.append(send) or True)
+    monkeypatch.setattr(recording, "release", lambda begun, send: done.append(send))
     monkeypatch.setattr(recording, "is_over", lambda begun: True)
     monkeypatch.setattr(system, "unmute", lambda: None)
+    levels.clear()
+    monkeypatch.setattr(system, "microphone_level", lambda level=None: levels.append(level) or 0.7)
     monkeypatch.setattr(system, "MicrophoneMeter", _Meter)
     monkeypatch.setattr(_Meter, "level", ())
     return done
@@ -180,6 +186,7 @@ def test_the_assistants_voice_is_sent_when_it_has_really_been_played(monkeypatch
         await bridge._voice_task
         await asyncio.sleep(0.02)
         assert ends == [True] and page.microphone == [False, True] and any("recorded and sent" in s for s in sent)
+        assert levels == [1.0, 0.7]  # raised for the message, then as the user had it
 
     asyncio.run(scenario())
 
@@ -197,6 +204,74 @@ def test_the_wrong_words_are_thrown_away_and_tried_again_once(monkeypatch: pytes
         assert "call voice_message again" in sent[0] and "do not try again" in sent[1]
 
     asyncio.run(scenario())
+
+
+def test_the_message_is_not_said_twice(monkeypatch: pytest.MonkeyPatch, ends: list[bool]) -> None:
+    """On WhatsApp its turn went on and the same words were recorded again."""
+
+    async def scenario() -> None:
+        bridge, _, _ = _bridge(monkeypatch)
+        await bridge._voice_message({"speaker": "assistant", "text": "Ciao, sono LiveGravity"}, SPOT)
+        bridge._speaking = True
+        bridge._recorded_words = "Ciao, sono LiveGravity."
+        await asyncio.sleep(0.2)
+        bridge._speaking = False  # said, but the turn is still open
+        assert bridge._voice_task is not None
+        await bridge._voice_task
+        assert ends == [True] and bridge._hush_until > 0
+        bridge._turn_finished()
+        assert bridge._hush_until == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_permission_request_is_reported_to_the_user(monkeypatch: pytest.MonkeyPatch, ends: list[bool]) -> None:
+    monkeypatch.setattr(recording, "start", lambda x, y, hwnd=0: {"status": "error", "error": "nothing started"})
+    monkeypatch.setattr(live_bridge.grounding, "locate_target_on_screen", lambda *a: {"found": True, "x_px": 1, "y_px": 1})
+    bridge, _, _ = _bridge(monkeypatch)
+    result = asyncio.run(bridge._voice_message({"speaker": "assistant", "text": "Ciao"}, SPOT))
+    assert result["permission_needed"] and "ask" in result["error"] and ends == []
+
+
+class _Chat:
+    """A chat program's bar: what stands in the microphone's place, and what a press on it does."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, while_recording: str, send_at: tuple[int, int] | None, named: bool = True) -> None:
+        self.recording, self.presses, self.sent = True, 0, False
+        self.send_at = send_at or (900, 700)
+        monkeypatch.setattr(recording, "is_over", lambda r, seconds=0: not self.recording)
+        monkeypatch.setattr(recording, "_name_at", lambda spot: (while_recording if self.recording else "Messaggio vocale") if named else "")
+        monkeypatch.setattr(recording, "find_button", lambda hwnd, kind, near=None: self._find(kind) if named else None)
+        monkeypatch.setattr(recording, "_press", self._press)
+        monkeypatch.setattr(recording, "release", lambda r, send: None)
+
+    def _find(self, kind: str) -> dict[str, Any] | None:
+        return {"x_px": self.send_at[0], "y_px": self.send_at[1]} if self.recording and kind == "send" else None
+
+    def _press(self, x: int, y: int) -> None:
+        self.presses += 1
+        if (x, y) == self.send_at:
+            self.recording, self.sent = not self.recording, True
+
+
+@pytest.mark.parametrize("how", ["click", "hold"])  # "hold": it began when the button went down and does not stop when it goes up
+@pytest.mark.parametrize(
+    ("label", "send_at", "named"),
+    [("Invia", None, True), ("Annulla", (980, 700), True), ("", None, False)],  # in the same place, beside it, without any name
+)
+def test_the_send_button_is_found_and_pressed_once(
+    monkeypatch: pytest.MonkeyPatch, how: str, label: str, send_at: tuple[int, int] | None, named: bool
+) -> None:
+    chat = _Chat(monkeypatch, label, send_at, named)
+    assert recording.end({"how": how, "x_px": 900, "y_px": 700, "hwnd": 7}, True) is True
+    assert chat.sent and not chat.recording and chat.presses == 1
+
+
+def test_a_sent_message_is_never_followed_by_a_new_recording(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = _Chat(monkeypatch, "Invia", None)
+    monkeypatch.setattr(recording, "is_over", lambda r, seconds=0: False)  # the bar looks different from before
+    assert recording.end({"how": "click", "x_px": 900, "y_px": 700, "hwnd": 7}, True) is True
+    assert chat.presses == 1 and not chat.recording
 
 
 def test_a_silent_assistant_is_reminded_of_the_words(monkeypatch: pytest.MonkeyPatch, ends: list[bool]) -> None:

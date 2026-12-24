@@ -10,14 +10,16 @@ import ctypes
 import re
 import time
 import winsound
+from collections.abc import Callable
 from typing import Any
 
 import pyautogui
 from PIL import ImageChops
 
-from backend.tools import desktop, win32
+from backend.tools import desktop, uia, win32
 
 MICROPHONE = "the microphone button that records a voice message, next to the message box at the bottom of the open chat"
+PERMISSION = "the button that allows this program to use the microphone, inside a permission request (Consenti, Allow, Yes)"
 SEND = "the send button of the voice message being recorded, at the bottom of the chat"
 NAMES = {
     "record": re.compile(
@@ -99,8 +101,8 @@ def start(px: int, py: int, hwnd: int = 0) -> dict[str, Any]:
         return {"status": "ok", "how": "click", "x_px": cx, "y_px": cy, "hwnd": hwnd, "idle": before}
     return {
         "status": "error",
-        "error": "The microphone was pressed but no recording started. Look at the screen: the program may be asking for permission to use the "
-        "microphone (only the user may grant it), or that was not the right button.",
+        "error": "The microphone was pressed but NOTHING IS BEING RECORDED: do not say the message. Look at the screen, that may not have been "
+        "the right button.",
     }
 
 
@@ -115,22 +117,60 @@ def is_over(recording: dict[str, Any], seconds: float = 3.0) -> bool:
     return False
 
 
-def end(recording: dict[str, Any], send: bool, send_at: dict[str, Any] | None = None) -> bool:
-    """False when the program is still recording because the button to press was not found."""
-    spot = (recording["x_px"], recording["y_px"])
-    if recording["how"] == "hold":
-        if not send:  # letting go elsewhere throws the recording away
-            width, height = pyautogui.size()
-            ctypes.windll.user32.SetCursorPos(width // 2, height // 2)
-            time.sleep(0.12)
-        _left_button(_UP)
-        return True
-    button = find_button(recording["hwnd"], "send" if send else "discard", spot) or (send_at if send else None)
-    if button is None:
-        return False
-    x, y = desktop._safe_px(button["x_px"], button["y_px"])
-    ctypes.windll.user32.SetCursorPos(x, y)
+def _press(x: int, y: int) -> None:
+    px, py = desktop._safe_px(x, y)
+    ctypes.windll.user32.SetCursorPos(px, py)
     time.sleep(0.05)
     _left_button(_DOWN)
     _left_button(_UP)
-    return True
+
+
+def _name_at(spot: tuple[int, int]) -> str:
+    """What the microphone's place is called now: while recording many programs put the send button there."""
+    try:
+        return (uia.element_at(*spot) or {}).get("name") or ""
+    except Exception:
+        return ""
+
+
+def release(recording: dict[str, Any], send: bool) -> None:
+    """Lets go of a button that is being held. Elsewhere, it throws the recording away."""
+    if not send:
+        width, height = pyautogui.size()
+        ctypes.windll.user32.SetCursorPos(width // 2, height // 2)
+        time.sleep(0.12)
+    _left_button(_UP)
+
+
+def end(recording: dict[str, Any], send: bool, locate: Callable[[], dict[str, Any] | None] | None = None) -> bool:
+    """Sends or discards, and checks that the recording is over. False when the program is still recording."""
+    spot = (recording["x_px"], recording["y_px"])
+    if recording["how"] == "hold":
+        release(recording, send)
+        if not send or is_over(recording, 2.0):
+            return True
+        # It began when the button went down and goes on by itself: it has to be sent with a button like the others
+
+    def by_place() -> dict[str, Any] | None:
+        return {"x_px": spot[0], "y_px": spot[1]} if NAMES["send" if send else "discard"].search(_name_at(spot)) else None
+
+    def by_name() -> dict[str, Any] | None:
+        return find_button(recording["hwnd"], "send" if send else "discard", spot)
+
+    def same_place() -> dict[str, Any] | None:
+        return {"x_px": spot[0], "y_px": spot[1]}
+
+    ways = [by_place, by_name, *([locate] if locate else []), same_place] if send else [by_name]
+    for way in ways:
+        if NAMES["record"].search(_name_at(spot)):  # the microphone is back in its place: pressing it would start again
+            return True
+        button = way()
+        if button is None:
+            continue
+        _press(button["x_px"], button["y_px"])
+        if is_over(recording, 2.0):
+            return True
+    if not send:
+        pyautogui.press("esc")
+        return is_over(recording, 1.0)
+    return bool(NAMES["record"].search(_name_at(spot)))

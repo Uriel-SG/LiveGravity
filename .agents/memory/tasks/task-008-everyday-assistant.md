@@ -23,13 +23,16 @@ Status: DONE, da validare dall'utente su account veri | Updated: 2026-12-24
 - Quote gratuite di Gemini: si azzerano a mezzanotte del Pacifico, le 9:00 in Italia.
 - **Prove**: mai la porta 8765 e mai `webbrowser.open`: il Chrome dell'utente si collega con la sua estensione e riceve i comandi della prova.
 
-- **Vocali (`voice_message`)**: Telegram Desktop vuole il pulsante premuto (rilasciare invia, rilasciare altrove annulla), WhatsApp e le chat web un clic e poi Invia. `tools/recording.py` lo capisce confrontando la barra prima e dopo. Durante la registrazione il microfono non arriva a Gemini; la pagina cede il microfono (`microphone` / `microphone_free`), altrimenti Windows dà a Telegram un audio quasi muto (visto sul PC dell'utente il 24/12), e lo riaccende solo se era acceso; la fine del parlato si misura con `IAudioMeterInformation`; la trascrizione viene confrontata con `text` e una registrazione con parole diverse si butta. La pagina manda `speaking` perché l'audio arriva prima di essere riprodotto.
+- **Vocali (`voice_message`)**: Telegram Desktop vuole il pulsante premuto (rilasciare invia, rilasciare altrove annulla), WhatsApp e le chat web un clic e poi Invia. `tools/recording.py` lo capisce confrontando la barra prima e dopo. Durante la registrazione il microfono non arriva a Gemini; la pagina cede il microfono (`microphone` / `microphone_free`), altrimenti Windows dà a Telegram un audio quasi muto (visto sul PC dell'utente il 24/12), e lo riaccende solo se era acceso; la fine del parlato si misura con `IAudioMeterInformation`; la trascrizione viene confrontata con `text` e una registrazione con parole diverse si butta. WhatsApp: il microfono avvia, «Invia» compare al suo posto o accanto (`recording.end` prova posto, nome, vista, stesso punto, e si ferma se il microfono è tornato). La prima volta chiede il permesso: `permission_needed`. La pagina manda `speaking` perché l'audio arriva prima di essere riprodotto.
 
 ## Aperti
 - Account veri: Gmail, Outlook, WhatsApp, Telegram, Teams, Notion mai provati, solo pagine finte con gli stessi editor.
 - App installate di WhatsApp, Telegram e Teams: solo l'apertura per nome è verificata (trovate, non aperte).
 - `.msi` non firmato: avviso di SmartScreen.
 - Solo monitor primario; Mac e Android dopo la validazione.
+
+## App WinUI con pagina web (WhatsApp, Teams, nuovo Outlook)
+- L'albero UIA contiene se stesso: dall'alto 5.323 controlli invece di 68, in 11 s. `uia._web_parts` legge dalle finestre figlie `Chrome_WidgetWin_*`: 0,15 s.
 
 ## Aggiornamenti (4.1.2)
 - `backend/updates.py`: chiede a GitHub l'ultima release (le bozze non compaiono), scarica solo su richiesta, confronta lo SHA-256 dichiarato da GitHub, chiude il programma e lascia a un processo PowerShell esterno l'installazione e la riapertura (un programma non può sostituire i propri file).

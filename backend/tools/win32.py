@@ -261,6 +261,22 @@ def top_level_windows() -> list[int]:
     return found
 
 
+def child_windows(hwnd: int, class_prefix: str) -> list[int]:
+    """Visible windows inside this one, by the beginning of their class name."""
+    if not IS_WINDOWS:
+        return []
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(child: int, _param: int) -> bool:
+        if window_class(child).startswith(class_prefix) and _user32.IsWindowVisible(child):
+            found.append(child)
+        return True
+
+    _user32.EnumChildWindows(hwnd, visit, 0)
+    return found
+
+
 def app_windows() -> list[dict[str, Any]]:
     """Titled, user-facing windows in z-order."""
     fg = foreground_hwnd()

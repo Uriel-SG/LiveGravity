@@ -62,9 +62,10 @@ def _plain(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", "".join(c for c in folded if not unicodedata.combining(c))).split())
 
 
+def closeness(heard: str, text: str) -> float:
+    return SequenceMatcher(None, _plain(heard), _plain(text), autojunk=False).ratio()
+
+
 def says(heard: str, text: str) -> bool:
     """The transcript never matches to the letter: numbers and names are written differently."""
-    said, wanted = _plain(heard), _plain(text)
-    if not said:
-        return True  # this model gives no transcript
-    return SequenceMatcher(None, said, wanted, autojunk=False).ratio() >= 0.6
+    return not heard.strip() or closeness(heard, text) >= 0.6  # some models give no transcript

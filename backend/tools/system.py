@@ -122,7 +122,7 @@ def start_app(app_id: str) -> None:
 # ------------------------------------------------------------------ sound
 
 
-def _endpoint(comtypes: Any, meter: bool = False, role: int = 1) -> Any:
+def _endpoint(comtypes: Any, meter: bool = False, role: int = 1, microphone: bool = False) -> Any:
     from ctypes import HRESULT, POINTER, c_float, c_int, c_uint32, c_void_p
 
     from comtypes import COMMETHOD, GUID, IUnknown
@@ -167,7 +167,7 @@ def _endpoint(comtypes: Any, meter: bool = False, role: int = 1) -> Any:
 
     wanted = IAudioMeterInformation if meter else IAudioEndpointVolume
     enumerator = comtypes.CoCreateInstance(GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"), IMMDeviceEnumerator, 23)
-    device = enumerator.GetDefaultAudioEndpoint(1 if meter else 0, role)
+    device = enumerator.GetDefaultAudioEndpoint(1 if meter or microphone else 0, role)
     return device.Activate(wanted._iid_, 23, None).QueryInterface(wanted)
 
 
@@ -204,6 +204,21 @@ def unmute() -> None:
             _volume("volume", max(40, now["volume"]))
     except Exception:
         pass  # no speakers: the recording itself will tell
+
+
+def microphone_level(level: float | None = None) -> float | None:
+    """Input level of the microphone set in Windows, 0 to 1; given one, sets it and returns the one before. The assistant's
+    voice crosses the room to get there, and not every chat program raises what it records."""
+    try:
+        with com() as comtypes:
+            microphone = _endpoint(comtypes, role=0, microphone=True)
+            before = float(microphone.GetMasterVolumeLevelScalar())
+            if level is not None:
+                microphone.SetMasterVolumeLevelScalar(max(0.0, min(1.0, level)), None)
+            del microphone
+            return before
+    except Exception:
+        return None
 
 
 class MicrophoneMeter(threading.Thread):

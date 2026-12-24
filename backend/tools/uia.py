@@ -48,6 +48,7 @@ _CACHED = (
     _P_VALUE, _P_TOGGLE, _P_SELECTED, _P_ACCELERATOR,
 )  # fmt: skip
 _DESCENDANTS = 4
+_CHILDREN = 2
 
 
 def norm_text(text: str) -> str:
@@ -123,6 +124,18 @@ def infer_label(field_rect: Rect, texts: list[dict[str, Any]]) -> str:
     return best.strip().rstrip(":*").strip()
 
 
+def _web_parts(ia: Any, root: Any, hwnd: int) -> list[Any]:
+    """WhatsApp, Teams and the new Outlook are a web page inside a WinUI frame, and that frame contains itself: from the top
+    Windows lists every control dozens of times (5,323 instead of 68, in 11 seconds). From the page it takes 0.1."""
+    if win32.window_class(hwnd) != "WinUIDesktopWin32WindowClass":
+        return []
+    pages = win32.child_windows(hwnd, "Chrome_WidgetWin_")
+    if not pages:
+        return []
+    title_bar = root.FindFirst(_CHILDREN, ia.CreatePropertyCondition(_P_CONTROL_TYPE, 50037))
+    return [ia.ElementFromHandle(page) for page in pages] + ([title_bar] if title_bar else [])
+
+
 def collect_window(hwnd: int, screen: Rect, include_text: bool = False) -> list[dict[str, Any]]:
     """Visible controls of one window, with rects clipped to what is really on screen."""
     if auto is None or not hwnd:
@@ -147,12 +160,18 @@ def collect_window(hwnd: int, screen: Rect, include_text: bool = False) -> list[
                     root, bounds, inside_page = doc, page, True
 
         visible = ia.CreatePropertyCondition(_P_OFFSCREEN, False)
-        found = root.FindAllBuildCache(_DESCENDANTS, visible, _cache_request(ia))
-        for i in range(found.Length):
-            try:
-                raw.append(_read(found.GetElement(i)))
-            except Exception:
-                continue
+        seen: set[tuple[Any, ...]] = set()
+        for part in _web_parts(ia, root, hwnd) or [root]:
+            found = part.FindAllBuildCache(_DESCENDANTS, visible, _cache_request(ia))
+            for i in range(found.Length):
+                try:
+                    el = _read(found.GetElement(i))
+                except Exception:
+                    continue
+                key = (el["type"], el["name"], tuple(el["rect"]), el["automation_id"])
+                if key not in seen:
+                    seen.add(key)
+                    raw.append(el)
 
     texts = [e for e in raw if e["type"] == "Text" and e["name"]]
     out: list[dict[str, Any]] = []
