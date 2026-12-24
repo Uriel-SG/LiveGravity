@@ -41,6 +41,7 @@ class AppSettings(BaseModel):
     cdp_port: int = Field(default=9222, ge=1, le=65535)
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1, le=65535)
+    journal: bool = True
 
 
 def mask_api_key(key: str) -> str:
@@ -98,6 +99,7 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         cdp_port=max(1, min(65535, cdp_port)),
         host=_get("HOST", "127.0.0.1") or "127.0.0.1",
         port=max(1, min(65535, port)),
+        journal=_get("JOURNAL", "on").lower() not in {"off", "0", "false", "no"},
     )
 
 

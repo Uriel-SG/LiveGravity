@@ -12,6 +12,7 @@ from google import genai
 from google.genai import types
 
 from backend.config import AppSettings, SafetyMode
+from backend.journal import Journal
 from backend.prompts import SYSTEM_INSTRUCTIONS
 from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, shell, skills, som, win32
 from backend.tools.antigravity import AntigravityRunner
@@ -684,7 +685,9 @@ class LiveBridgeSession:
         websocket: WebSocket,
         settings: AppSettings,
         approval_banner: banner.ApprovalBanner | None = None,
+        journal: Journal | None = None,
     ) -> None:
+        self.journal = journal
         self.websocket = websocket
         self.approval_banner = approval_banner
         self.settings = settings
@@ -718,6 +721,8 @@ class LiveBridgeSession:
         self._turn_acted = False
 
     async def _ws_send_json(self, payload: dict[str, Any]) -> None:
+        if self.journal is not None:
+            self.journal.note(payload)
         async with self._ws_send_lock:
             try:
                 await self.websocket.send_text(json.dumps(payload, ensure_ascii=False))
@@ -1724,6 +1729,8 @@ class LiveBridgeSession:
                     self._cancel_check()
                     self.tracker.turn_ended()
                     self.tracker.user_said(text)
+                    if self.journal is not None:
+                        self.journal.note({"type": "transcript", "role": "user", "text": text})
                     await self._forward(
                         "send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True
                     )

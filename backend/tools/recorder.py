@@ -2,6 +2,9 @@
 
 Privacy: plain keystrokes are never logged. Typed text is learned from the *final value* of the field,
 password fields are skipped, and nothing done inside the LiveGravity console is recorded.
+
+Remote desktops and custom-drawn programs expose neither names nor values. There each action keeps a copy of the
+window, read with the local OCR in a second thread so that the demonstration is never slowed down.
 """
 
 from __future__ import annotations
@@ -18,11 +21,12 @@ import numpy as np
 from google.genai import types
 from PIL import Image
 
-from backend.tools import desktop, grounding, uia, win32
+from backend.tools import desktop, grounding, pixels, uia, win32
 
 MAX_RECORDED_EVENTS = 200
 MAX_KEYFRAMES = 24
 MAX_SYNTHESIS_IMAGES = 10
+READ_LIMIT_SECONDS = 45  # to read what is still queued when the demonstration ends
 
 _SPECIAL_KEYS: dict[int, str] = {
     0x08: "backspace", 0x09: "tab", 0x0D: "enter", 0x1B: "esc", 0x20: "space", 0x21: "pageup",
@@ -129,6 +133,85 @@ def _shortcut(vk: int, held: list[str]) -> list[str] | None:
     return None
 
 
+class _PictureReader:
+    """Gives names and typed values to what happens in a window made only of pixels."""
+
+    def __init__(self) -> None:
+        self._jobs: queue.Queue[tuple[str, dict[str, Any], Any, int, tuple[int, int]] | None] = queue.Queue()
+        self._fields: dict[int, list[dict[str, Any]]] = {}  # window -> fields as last read
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="skill-reader")
+        self._thread.start()
+
+    def add(self, kind: str, event: dict[str, Any], hwnd: int, point: tuple[int, int] = (0, 0)) -> None:
+        """"click": what was pressed. "typed": which fields changed since the previous look. "look": just the state."""
+        image = pixels.snapshot(hwnd, desktop._screen_rect())
+        if image is not None:
+            self._jobs.put((kind, event, image, hwnd, point))
+
+    def finish(self, seconds: float = READ_LIMIT_SECONDS) -> None:
+        self._jobs.put(None)
+        self._thread.join(timeout=seconds)
+
+    def _loop(self) -> None:
+        while (job := self._jobs.get()) is not None:
+            kind, event, image, hwnd, point = job
+            try:
+                found = pixels.read_snapshot(image, hwnd)
+            except Exception:
+                continue
+            fields = [e for e in found if e["type"] == "Edit"]
+            before, self._fields[hwnd] = self._fields.get(hwnd), fields
+            if kind == "typed" and before is not None:
+                event["changes"] = _changed_fields(before, fields)
+            elif kind == "click":
+                element = _element_under(found, point)
+                if element:
+                    event.update(element_name=element["name"], element_type=element["type"])
+                    if element.get("row"):
+                        event["row"] = element["row"][:160]
+
+
+def _element_under(elements: list[dict[str, Any]], point: tuple[int, int]) -> dict[str, Any] | None:
+    """Smallest control containing the point, with a little tolerance around plain texts."""
+    x, y = point
+    hits = []
+    for el in elements:
+        left, top, right, bottom = el["rect"]
+        slack = 6 if el["type"] == "Text" else 1
+        if left - slack <= x <= right + slack and top - slack <= y <= bottom + slack:
+            hits.append(((right - left) * (bottom - top), el))
+    return min(hits, key=lambda h: h[0])[1] if hits else None
+
+
+def _changed_fields(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """(label, new value) of the fields whose content is new. Masked values (passwords) are left out."""
+    out = []
+    for field in after:
+        value = str(field.get("value") or "").strip()
+        if not re.search(r"\w", value) or re.search(r"[•●*]{2,}", value) or re.fullmatch(r"([oO0])\1{2,}", value):
+            continue
+        twin = next((b for b in before if all(abs(p - q) <= 6 for p, q in zip(b["rect"], field["rect"], strict=True))), None)
+        if pixels.fold(str((twin or {}).get("value") or "")) != pixels.fold(value):
+            out.append((field["name"], value))
+    return out
+
+
+def settle_picture_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Turns the "typed" looks into field values, only the final one of each run, and numbers the events again."""
+    out: list[dict[str, Any]] = []
+    for event in events:
+        if event["action"] != "typed":
+            out.append(event)
+            continue
+        for field, value in event.get("changes") or []:
+            last = out[-1] if out else None
+            if last and last["action"] == "type_text" and last["field"] == field and last["window"] == event["window"]:
+                last["text"] = value  # a pause in the middle of the same text
+            else:
+                out.append({"t": event["t"], "action": "type_text", "field": field, "text": value, "window": event["window"]})
+    return [{**event, "n": i} for i, event in enumerate(out, start=1)]
+
+
 class SkillRecorder:
     """Collects clicks, drags, scrolls, shortcuts, field values and window switches of a demonstration."""
 
@@ -150,6 +233,8 @@ class SkillRecorder:
         self._field: dict[str, Any] | None = None
         self._known_values: dict[tuple[Any, ...], str] = {}  # last value seen in each field
         self._press: tuple[int, int, dict[str, Any]] | None = None
+        self._reader: _PictureReader | None = None
+        self._typed_in = 0  # picture window with typing not looked at yet
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -190,12 +275,19 @@ class SkillRecorder:
             hooks.stop()
         if thread and thread.is_alive():
             thread.join(timeout=3.0)
+        if self._reader:
+            self._reader.finish()
+            self._reader = None
         with self._lock:
+            events = settle_picture_events(self._events)
+            # Looks became values, so the numbers changed: each screenshot must still point at its click.
+            clicked = [[e["n"] for e in group if e["action"].startswith(("click_", "drag"))] for group in (self._events, events)]
+            number = dict(zip(*clicked, strict=True))
             return {
                 "status": "stopped" if was_running else "not_recording",
                 "goal": self._goal,
-                "events": list(self._events),
-                "keyframes": list(self._keyframes),
+                "events": events,
+                "keyframes": [(number.get(n, n), jpeg) for n, jpeg in self._keyframes],
                 "duration_sec": round(max(0.0, self._stopped_at - self._started_at), 1),
             }
 
@@ -219,6 +311,7 @@ class SkillRecorder:
                 if not running:
                     break
                 try:
+                    self._look_at_typing()
                     self._track_focus()
                 except Exception:
                     pass
@@ -231,13 +324,17 @@ class SkillRecorder:
 
     def _handle(self, kind: str, when: float, data: Any) -> None:
         if kind == "typing":
-            if self._queue.empty():
+            hwnd = win32.foreground_hwnd()
+            if desktop.is_picture_window(hwnd) and not win32.is_console_window(hwnd):
+                self._typed_in = hwnd
+            elif self._queue.empty():
                 time.sleep(0.01)  # let the application receive the key before reading the field
                 self._track_focus()
             return
         if kind == "keys":
             if win32.is_console_window(win32.foreground_hwnd()):
                 return
+            self._look_at_typing(when)
             editing = data[0] == "ctrl" and data[-1] in {"a", "c", "v", "x", "z"}  # still working on the same field
             if not editing and (len(data) > 1 or data[-1] in {"enter", "tab", "esc"}):
                 self._flush_field()
@@ -269,7 +366,9 @@ class SkillRecorder:
             return
 
         # Inspect first: a menu item may be gone a few milliseconds after the click.
-        element = uia.element_at(x, y) or {}
+        self._look_at_typing(when)
+        picture = desktop.is_picture_window(root)
+        element = {} if picture else uia.element_at(x, y) or {}
         last = self._events[-1] if self._events else None
         if (
             last
@@ -295,10 +394,25 @@ class SkillRecorder:
             return
         if element.get("automation_id"):
             event["automation_id"] = element["automation_id"]
+        if picture:
+            self._read_later("click", event, root, (x, y))
         self._press = (x, y, event)
         if self._is_text_field(element):
             self._observe_field(root, win32.window_title(root), element)  # value before typing starts
         self._capture_keyframe(event["n"], x, y)
+
+    def _read_later(self, kind: str, event: dict[str, Any], hwnd: int, point: tuple[int, int] = (0, 0)) -> None:
+        if self._reader is None:
+            self._reader = _PictureReader()
+        self._reader.add(kind, event, hwnd, point)
+
+    def _look_at_typing(self, when: float | None = None) -> None:
+        """Called when the typing pauses and just before the key or click that ends it."""
+        hwnd, self._typed_in = self._typed_in, 0
+        if hwnd:
+            event = self._add(when or time.time(), "typed", window=win32.window_title(hwnd)[:120])
+            if event is not None:
+                self._read_later("typed", event, hwnd)
 
     def _note_window(self, when: float, title: str) -> None:
         if title and title != self._last_window:
@@ -311,6 +425,8 @@ class SkillRecorder:
             self._flush_field()
             return
         title = win32.window_title(hwnd)
+        if title and title != self._last_window and desktop.is_picture_window(hwnd):
+            self._read_later("look", {}, hwnd)  # what the fields contained before any typing
         self._note_window(time.time(), title)
         focused = uia.focused_element()
         if focused is None or not self._is_text_field(focused):
@@ -372,6 +488,8 @@ def describe_event(event: dict[str, Any]) -> str:
         return f"Scroll {'up' if event['amount'] > 0 else 'down'} ({max(1, round(abs(event['amount']) / 120))} wheel notches; a page is 7){where}"
     target = f"'{event['element_name']}' [{event.get('element_type', '')}]" if event.get("element_name") else "unnamed element"
     spot = f"(x={event.get('x_norm')}, y={event.get('y_norm')})"
+    if event.get("row") and event["row"] != event.get("element_name"):
+        target += f" in the row '{event['row']}'"
     if action == "drag":
         return f"Drag from {target} {spot} to (x={event['to_x_norm']}, y={event['to_y_norm']}){where}"
     verb = {1: "Click", 2: "Double-click"}.get(event.get("clicks", 1), "Triple-click")
@@ -443,6 +561,7 @@ Tools to name in the steps, best first:
 - Windows apps: desktop_open_app_or_url(target) to start one, desktop_focus_window(title) for an open one, desktop_click_element(name), desktop_type_text(text), desktop_press_hotkey(keys)
 - Several fields in a row: desktop_run_sequence(steps)
 - Files, folders, processes: shell_run(command)
+- Remote desktop and old ERPs: the same Windows tools, because captions and fields are read from the image
 - Only for elements without a name: desktop_locate_and_click(visual description)
 Name the tool in every step. When a field is filled, write one step such as "Replace the content of field X with ..." and drop the keys used to select text or move between fields. LiveGravity is the assistant that will read this, not the application: never mention it. Refer to elements by name. Never rely on raw coordinates, because windows move. Do not invent steps that are not in the trace."""
 

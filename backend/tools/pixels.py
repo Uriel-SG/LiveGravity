@@ -319,10 +319,18 @@ def _window_image(hwnd: int, screen: Rect) -> tuple[np.ndarray, Rect] | None:
     return np.asarray(frame)[area[1] : area[3], area[0] : area[2]], area
 
 
+def snapshot(hwnd: int, screen: Rect) -> tuple[np.ndarray, Rect] | None:
+    """Copy of a window to be read later: taking it is quick, reading it takes 0.3 s."""
+    captured = _window_image(hwnd, screen)
+    return (captured[0].copy(), captured[1]) if captured else None
+
+
 def collect_window(hwnd: int, screen: Rect) -> list[dict[str, Any]]:
     captured = _window_image(hwnd, screen)
-    if captured is None:
-        return []
+    return read_snapshot(captured, hwnd) if captured else []
+
+
+def read_snapshot(captured: tuple[np.ndarray, Rect], hwnd: int) -> list[dict[str, Any]]:
     rgb, area = captured
     controls = collect_image(rgb, (area[0], area[1]))
     repair_columns(controls)

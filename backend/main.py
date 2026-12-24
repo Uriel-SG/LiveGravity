@@ -23,6 +23,7 @@ from backend.config import (
     mask_api_key,
     save_settings,
 )
+from backend.journal import Journal
 from backend.live_bridge import LiveBridgeSession
 from backend.tools import anchors, banner, browser_dom, desktop, recorder, skills, win32
 from backend.tools.extension_bridge import extension_bridge
@@ -322,7 +323,10 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
             await websocket.close(code=4001)
             return
 
-        bridge = LiveBridgeSession(websocket=websocket, settings=settings, approval_banner=app.state.approval_banner)
+        journal = Journal(enabled=settings.journal)
+        bridge = LiveBridgeSession(
+            websocket=websocket, settings=settings, approval_banner=app.state.approval_banner, journal=journal
+        )
         app.state.active_sessions.add(bridge)
         loop = asyncio.get_running_loop()
         # Shift+Esc must work while the assistant is driving another window, not only in this tab.
@@ -332,6 +336,7 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
         try:
             await bridge.run()
         finally:
+            journal.close()
             await asyncio.to_thread(panic.stop)
             app.state.active_sessions.discard(bridge)
             if not app.state.active_sessions:

@@ -1078,16 +1078,21 @@ def _collect_uia_elements(
 _PICTURE_WINDOWS: dict[int, tuple[float, bool]] = {}
 
 
-def picture_lines() -> list[str] | None:
-    """Text of the window in front when it is only a picture, None for ordinary windows."""
-    hwnd = win32.target_hwnd()
+def is_picture_window(hwnd: int) -> bool:
+    """Remote session or custom-drawn program: its controls exist only as pixels."""
     if not hwnd or not pixels.available():
-        return None
+        return False
     checked, is_picture = _PICTURE_WINDOWS.get(hwnd, (0.0, False))
     if time.monotonic() - checked > 60:
         is_picture = pixels.is_picture_only(hwnd, uia.collect_window(hwnd, _screen_rect()))
         _PICTURE_WINDOWS[hwnd] = (time.monotonic(), is_picture)
-    return pixels.as_table(pixels.collect_window(hwnd, _screen_rect())) if is_picture else None
+    return is_picture
+
+
+def picture_lines() -> list[str] | None:
+    """Text of the window in front when it is only a picture, None for ordinary windows."""
+    hwnd = win32.target_hwnd()
+    return pixels.as_table(pixels.collect_window(hwnd, _screen_rect())) if is_picture_window(hwnd) else None
 
 
 def desktop_read_screen(filter_text: str = "") -> dict[str, Any]:
