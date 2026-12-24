@@ -1952,7 +1952,7 @@
   function renderUpdate() {
     const info = update.info || {};
     const busy = info.phase === "downloading" || info.phase === "installing";
-    const key = busy ? `update_${info.phase}` : info.phase === "error" ? `update_failed_${info.reason}` : info.automatic ? "update_found" : "update_found_source";
+    const key = busy ? `update_${info.phase}` : info.phase === "error" ? `update_failed_${info.reason}` : info.automatic ? "update_found" : info.installed ? "update_found_download" : "update_found_source";
     upd("updateBar").hidden = !info.available || (update.later && !busy);
     upd("updateText").textContent = info.available ? t(key, { v: info.available }) : "";
     upd("updateProgress").hidden = !busy;

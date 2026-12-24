@@ -8,7 +8,11 @@ on:
 
 jobs:
   test:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -26,5 +30,52 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens
+          name: screens-${{ matrix.os }}
           path: out
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-26, chip: arm64}
+          - {os: macos-15-intel, chip: intel}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -q -r requirements.txt pyinstaller==6.16.0
+      - run: python installer/mac/build_app.py
+      - name: The app checks itself
+        run: |
+          mkdir -p out
+          hdiutil attach dist/*.dmg -mountpoint /tmp/lg -quiet
+          ditto /tmp/lg/LiveGravity.app /Applications/LiveGravity.app
+          hdiutil detach /tmp/lg -quiet
+          /Applications/LiveGravity.app/Contents/MacOS/LiveGravity --module backend.selftest
+          python - <<'PY'
+          import json, pathlib, sys
+          report = json.loads((pathlib.Path.home() / "Library/Application Support/LiveGravity/logs/selftest.json").read_text())
+          sys.exit(not report["ok"])
+          PY
+      - name: First start, as a user would
+        if: always()
+        run: |
+          open /Applications/LiveGravity.app
+          for i in $(seq 1 40); do curl -s http://127.0.0.1:8765/api/status > out/status.json && break; sleep 1; done
+          sleep 8
+          screencapture -x "out/first_start_${{ matrix.chip }}.png"
+          curl -s http://127.0.0.1:8765/api/permissions
+          cat out/status.json
+          cp "$HOME/Library/Application Support/LiveGravity/logs/server.log" out/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-${{ matrix.chip }}
+          path: |
+            dist/*.dmg
+            out
