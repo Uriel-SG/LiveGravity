@@ -9,10 +9,10 @@ from typing import Any
 import cv2
 import numpy as np
 
-from backend.config import PROJECT_ROOT
+from backend.config import DATA_DIR
 from backend.tools import desktop
 
-ANCHORS_DIR = PROJECT_ROOT / "anchors"
+ANCHORS_DIR = DATA_DIR / "anchors"
 
 
 def _slug(name: str) -> str:

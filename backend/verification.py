@@ -15,6 +15,7 @@ MAX_CORRECTIONS = 2
 MAX_ACTIONS = 45  # one spoken request never needs more: beyond this the assistant is lost
 MAX_LOOKS = 60
 MAX_REPEATS = 4
+MAX_SAME_LOOK = 8  # the same question to the screen, over and over, gives the same answer
 MAX_REFUSED = 8
 
 # Tools that prepare the ground but are never the result the user asked for.
@@ -49,6 +50,7 @@ class TaskTracker:
         self.refused = 0  # calls turned down in this request
         self._calls: dict[str, int] = {}
         self._acts = self._looks = 0
+        self._same_looks: dict[str, int] = {}  # since the last action that worked: after it the screen is another one
         self._commands: set[str] = set()  # shell commands already carried out in this session
         self._switched: dict[str, bool] = {}  # checkboxes clicked in this request and their state
 
@@ -74,6 +76,7 @@ class TaskTracker:
             self.declined = False
             self.refused = 0
             self._calls.clear()
+            self._same_looks.clear()
             self._switched.clear()
             self._acts = self._looks = 0
             self.reply = ""
@@ -110,6 +113,14 @@ class TaskTracker:
                 "STOP: too many actions for one request, you are going round in circles. Do nothing else. Tell the user what "
                 "is certainly done, what is not, and ask how to proceed."
             )
+        if not acts:
+            self._same_looks[key] = self._same_looks.get(key, 0) + 1
+        if not acts and name != "desktop_verify_screen" and self._same_looks[key] > MAX_SAME_LOOK:
+            self.refused += 1
+            return (
+                "You have already looked at this several times in this request: looking again will not help. Try a really different way, "
+                "once, or tell the user in one sentence what is done and what is missing."
+            )
         if name == "shell_run" and self.failed_checks and str(args.get("command", "")).strip() in self._commands:
             self.refused += 1
             return "This command has already been run: a correction never runs it again. If the user wants it repeated, ask."
@@ -117,6 +128,10 @@ class TaskTracker:
             self.refused += 1
             return "You already made this exact call several times in this request without progress. Change approach or ask the user."
         return ""
+
+    @property
+    def first_action(self) -> bool:
+        return self._acts == 0
 
     def ran(self, args: dict[str, Any], result: dict[str, Any]) -> None:
         """A shell command: its result is its own proof, but the inspector must know that it happened."""
@@ -131,6 +146,8 @@ class TaskTracker:
     def acted(self, name: str, args: dict[str, Any], result: dict[str, Any], failed: bool, before: Any) -> None:
         """Records an action and, when it has no proof, tells the model so inside the tool result."""
         self._listening = False
+        if not failed:
+            self._same_looks.clear()
         if name in _NEUTRAL_TOOLS:
             return
         if self.before is None:

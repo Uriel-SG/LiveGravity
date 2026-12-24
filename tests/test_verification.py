@@ -175,7 +175,7 @@ def test_shortcuts_follow_the_language_of_the_program(
 
 
 def test_lost_assistant_is_stopped() -> None:
-    from backend.verification import MAX_ACTIONS, MAX_REPEATS
+    from backend.verification import MAX_ACTIONS, MAX_REPEATS, MAX_SAME_LOOK
 
     tracker = TaskTracker()
     tracker.user_said("Elimina Rossi Spa")
@@ -187,8 +187,11 @@ def test_lost_assistant_is_stopped() -> None:
     tracker.turn_ended()
     tracker.user_said("Riprova")
     assert tracker.refusal("desktop_click_mark", {"mark_id": 1}, acts=True) == ""
-    # Looking again is harmless
-    assert [tracker.refusal("dom_list_elements", {}, acts=False) for _ in range(10)] == [""] * 10
+    # Looking again is harmless, going round in circles is not
+    assert [tracker.refusal("dom_list_elements", {}, acts=False) for _ in range(MAX_SAME_LOOK)] == [""] * MAX_SAME_LOOK
+    assert "already looked" in tracker.refusal("dom_list_elements", {}, acts=False)
+    tracker.acted("dom_click", {"target": "1"}, {"status": "ok"}, False, None)
+    assert tracker.refusal("dom_list_elements", {}, acts=False) == ""
 
 
 def test_no_deletion_while_correcting_without_a_yes(bridge: LiveBridgeSession, monkeypatch: pytest.MonkeyPatch) -> None:

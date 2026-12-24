@@ -22,6 +22,9 @@ _IT = {
     "close": "Chiudere la finestra «{}»", "focus": "Passare alla finestra «{}»", "save": "Salvare il documento",
     "delete": "Eliminare «{}» dal documento", "word": "Modificare il documento", "skill": "Memorizzare la procedura «{}»",
     "move": "Spostare il mouse", "drag": "Trascinare un elemento", "scroll": "Scorrere la finestra",
+    "send": "Inviare «{}»", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: diapositiva {}", "replace": "Sostituire il file «{}»",
+    "meet": "Avviare subito una videochiamata", "draft": "Aprire una bozza: {}", "arrange": "Disporre la finestra «{}»",
+    "system": "Impostazioni di Windows: {}", "remember": "Ricordare: {}", "forget": "Dimenticare: {}",
     "office": "Usare il comando di Office «{}»", "steps": "Eseguire {} passaggi: {}", "cut": "… (testo completo nella pagina)",
 }  # fmt: skip
 _EN = {
@@ -32,11 +35,15 @@ _EN = {
     "close": "Close the window “{}”", "focus": "Switch to the window “{}”", "save": "Save the document",
     "delete": "Delete “{}” from the document", "word": "Edit the document", "skill": "Remember the procedure “{}”",
     "move": "Move the mouse", "drag": "Drag an element", "scroll": "Scroll the window",
+    "send": "Send “{}”", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: slide {}", "replace": "Replace the file “{}”",
+    "meet": "Start a video call now", "draft": "Open a draft: {}", "arrange": "Arrange the window “{}”",
+    "system": "Windows settings: {}", "remember": "Remember: {}", "forget": "Forget: {}",
     "office": "Use the Office command “{}”", "steps": "Perform {} steps: {}", "cut": "… (full text in the page)",
 }  # fmt: skip
 _SIMPLE = {
     "shell_run": ("shell", "command"), "antigravity_run_task": ("agent", "prompt"), "skill_save": ("skill", "name"),
     "desktop_open_app_or_url": ("open", "target"), "browser_navigate": ("open", "url"), "dom_navigate": ("open", "url"),
+    "window_arrange": ("arrange", "title"), "system_control": ("system", "action"),
     "desktop_close_window": ("close", "title_query"), "desktop_focus_window": ("focus", "title_query"),
     "word_format": ("word", ""), "desktop_move": ("move", ""), "desktop_drag": ("drag", ""), "desktop_scroll": ("scroll", ""),
 }  # fmt: skip
@@ -106,6 +113,17 @@ def describe(name: str, args: dict[str, Any], resolved: dict[str, Any] | None, l
         text = w["save"] if action == "save" else w["delete"].format(args.get("target", "")) if action == "delete" else w["word"]
     elif name == "office_command":
         text = w["save"] if args.get("command") == "save" else w["office"].format(args.get("command", ""))
+    elif name == "excel_edit":
+        text = w["save"] if args.get("action") == "save" else w["excel"].format(args.get("action", ""), args.get("range") or args.get("sheet") or "")
+    elif name == "slides_edit":
+        text = w["save"] if args.get("action") == "save" else w["slides"].format(args.get("action", ""), args.get("slide") or "")
+    elif name == "file_dialog":
+        path = "/".join(str(args.get(k)) for k in ("folder", "name") if args.get(k))
+        text = w["replace" if args.get("overwrite") else "open"].format(path)
+    elif name == "open_draft":
+        text = w["meet"] if args.get("kind") == "meet_now" else w["draft"].format(args.get("subject") or args.get("to") or args.get("kind", ""))
+    elif name == "memory_update":
+        text = w["forget" if args.get("action") == "forget" else "remember"].format(args.get("note", ""))
     elif name in _SIMPLE:
         key, arg = _SIMPLE[name]
         text = w[key].format(args.get(arg, ""))

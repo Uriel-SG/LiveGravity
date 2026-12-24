@@ -47,6 +47,8 @@ if IS_WINDOWS:
 
     for _name, _res, _args in (
         ("GetForegroundWindow", wintypes.HWND, []),
+        ("OpenInputDesktop", wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
+        ("CloseDesktop", wintypes.BOOL, [wintypes.HANDLE]),
         ("GetWindowTextLengthW", ctypes.c_int, [wintypes.HWND]),
         ("GetWindowTextW", ctypes.c_int, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]),
         ("GetClassNameW", ctypes.c_int, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]),
@@ -129,6 +131,16 @@ def window_rect(hwnd: int) -> Rect | None:
     return rect.left, rect.top, rect.right, rect.bottom
 
 
+def visible_rect(hwnd: int) -> Rect | None:
+    """Window as the user sees it, without the invisible resize border."""
+    if not IS_WINDOWS or not hwnd:
+        return None
+    rect = wintypes.RECT()
+    if _dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect)) != 0:  # EXTENDED_FRAME_BOUNDS
+        return window_rect(hwnd)
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
 def client_rect(hwnd: int) -> Rect | None:
     """Window content in screen pixels, without title bar and borders."""
     if not IS_WINDOWS or not hwnd:
@@ -182,7 +194,14 @@ def is_session_locked() -> bool:
     if not IS_WINDOWS:
         return False
     fg = foreground_hwnd()
-    return process_name(fg) == "lockapp.exe" if fg else False
+    if fg:
+        return process_name(fg) == "lockapp.exe"
+    # The password page and the administrator prompt live on a desktop of their own, that no program can open.
+    desktop = _user32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP
+    if not desktop:
+        return True
+    _user32.CloseDesktop(desktop)
+    return False
 
 
 def lock_workstation() -> bool:

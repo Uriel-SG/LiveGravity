@@ -30,7 +30,7 @@ import pyautogui
 import pyperclip
 from PIL import Image, ImageChops, ImageDraw, ImageGrab, ImageStat
 
-from backend.tools import office, pixels, uia, win32
+from backend.tools import office, pixels, system, uia, win32
 from backend.tools.uia import auto, norm_text
 
 pyautogui.FAILSAFE = True
@@ -388,6 +388,17 @@ def _point_in_browser_page(point: tuple[int, int] | None) -> bool:
         return False
     rect = win32.window_rect(win32.foreground_hwnd())
     return rect is not None and point[1] - rect[1] > 135
+
+
+def unpark_mouse() -> None:
+    """A pointer resting in a corner since before the request would make every key press fail. Called when a request
+    begins: moving the mouse into a corner afterwards still stops the assistant."""
+    if not win32.IS_WINDOWS:
+        return
+    x, y = pyautogui.position()
+    width, height = pyautogui.size()
+    if x in (0, width - 1) and y in (0, height - 1):
+        ctypes.windll.user32.SetCursorPos(width // 2 if x else 40, height // 2 if y else 40)
 
 
 def _safe_px(px: int | float, py: int | float) -> tuple[int, int]:
@@ -899,11 +910,19 @@ def _start_menu_match(name: str) -> Path | None:
     return best[2] if best else None
 
 
-def _await_new_window(known: set[int], before_fg: int, timeout: float = 5.0) -> dict[str, Any]:
+def _await_new_window(known: set[int], before_fg: int, names: tuple[str, ...] = (), timeout: float = 7.0) -> dict[str, Any]:
     """Waits for the launched app to show up and focuses it, so the next action does not hit the old window."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    started = time.monotonic()
+    wanted = [norm_text(n) for n in names if n]
+    while time.monotonic() - started < timeout:
         time.sleep(0.08)
+        if wanted and time.monotonic() - started > 0.6:
+            # Programs with a single window (WhatsApp, Settings...) come back instead of opening another one.
+            for win in win32.app_windows():
+                if win["hwnd"] in known and any(n in norm_text(win["title"]) for n in wanted) and not win32.is_console_window(win["hwnd"]):
+                    if win["is_active"] or (time.monotonic() - started > 1.5 and win32.force_foreground(win["hwnd"])):
+                        return {"window_ready": True, "window": win["title"], "was_already_open": True}
+                    break
         for win in win32.app_windows():
             if win["hwnd"] not in known:
                 win32.force_foreground(win["hwnd"])
@@ -915,11 +934,11 @@ def _await_new_window(known: set[int], before_fg: int, timeout: float = 5.0) -> 
     return {"window_ready": False, "warning": "No new window appeared yet: check with desktop_list_windows."}
 
 
-def _launch(kind: str, target: str, starter: Any) -> dict[str, Any]:
+def launch(kind: str, target: str, starter: Any, names: tuple[str, ...] = ()) -> dict[str, Any]:
     known = {w["hwnd"] for w in win32.app_windows()}
     before_fg = win32.foreground_hwnd()
     starter()
-    return {"status": "ok", "kind": kind, "target": target, **_await_new_window(known, before_fg)}
+    return {"status": "ok", "kind": kind, "target": target, **_await_new_window(known, before_fg, names)}
 
 
 def _shell_open(path: Path) -> None:
@@ -945,14 +964,14 @@ def desktop_open_app_or_url(target: str) -> dict[str, Any]:
         exe = SAFE_WINDOWS_APPS[lower]
         resolved = shutil.which(exe) or exe
         if resolved.lower().endswith((".cmd", ".bat")):  # e.g. VS Code's 'code' is a script, not an .exe
-            return _launch(
+            return launch(
                 "app", exe, lambda: subprocess.Popen(["cmd.exe", "/c", resolved], creationflags=0x08000000)
             )
-        return _launch("app", exe, lambda: subprocess.Popen([resolved], shell=False))
+        return launch("app", exe, lambda: subprocess.Popen([resolved], shell=False))
 
     candidate = Path(clean).expanduser()
     if candidate.is_absolute() and candidate.exists():
-        return _launch("path", str(candidate), lambda: _shell_open(candidate))
+        return launch("path", str(candidate), lambda: _shell_open(candidate))
 
     # Search user / OneDrive / Public Desktop folders for matching shortcut, file, or folder name
     desktop_dirs = [
@@ -968,11 +987,15 @@ def desktop_open_app_or_url(target: str) -> dict[str, Any]:
             continue
         for entry in entries:
             if wanted in (norm_text(entry.name), norm_text(entry.stem)):
-                return _launch("desktop_item", str(entry), lambda e=entry: _shell_open(e))
+                return launch("desktop_item", str(entry), lambda e=entry: _shell_open(e))
+
+    app = system.find_app(clean)  # Store apps (WhatsApp, Teams, the new Outlook...) have no shortcut file
+    if app is not None:
+        return launch("app", app[0], lambda: system.start_app(app[1]), (app[0],))
 
     shortcut = _start_menu_match(clean)
     if shortcut is not None:
-        return _launch("start_menu", shortcut.stem, lambda: _shell_open(shortcut))
+        return launch("start_menu", shortcut.stem, lambda: _shell_open(shortcut))
 
     if _match_windows(clean):  # "open X" often means a window that is already open
         return {"kind": "open_window", "target": clean, **desktop_focus_window(clean)}

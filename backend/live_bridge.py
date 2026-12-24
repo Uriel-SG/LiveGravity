@@ -11,10 +11,11 @@ from fastapi import WebSocket, WebSocketDisconnect
 from google import genai
 from google.genai import types
 
+from backend import app_guides, assistant_tools, memory, reminders
 from backend.config import AppSettings, SafetyMode
 from backend.journal import Journal
 from backend.prompts import SYSTEM_INSTRUCTIONS
-from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, shell, skills, som, win32
+from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, shell, skills, som, web, win32
 from backend.tools.antigravity import AntigravityRunner
 from backend.verification import (
     MAX_CORRECTIONS,
@@ -53,8 +54,8 @@ SCREEN_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
     "word_format",
     "word_edit",
     "office_command",
-}
-ALL_MUTATING_TOOLS: set[str] = (SCREEN_TOOLS - {"dom_switch_tab"}) | {"antigravity_run_task", "shell_run", "skill_save"}
+} | assistant_tools.SCREEN_TOOLS
+ALL_MUTATING_TOOLS: set[str] = (SCREEN_TOOLS - {"dom_switch_tab"}) | {"antigravity_run_task", "shell_run", "skill_save"} | assistant_tools.MUTATING_TOOLS
 
 HIGH_IMPACT_TOOLS: set[str] = {
     "shell_run",
@@ -72,7 +73,7 @@ UNQUEUED_TOOLS: set[str] = {
     "skill_read",
     "skill_save",
     "anchor_list",
-}
+} | assistant_tools.UNQUEUED_TOOLS
 ECHO_RESULT: dict[str, Any] = {
     "status": "not_repeated",
     "note": "You sent this same request twice before seeing the first result, so it was carried out only once. "
@@ -93,6 +94,8 @@ FOCUS_TOOLS: set[str] = {
 }
 # Window tools are a poor substitute on a page that the browser bridge can drive.
 WEB_REDIRECTED_TOOLS: set[str] = {"desktop_list_elements", "desktop_som_snapshot", "desktop_click_element"}
+# Only a real click opens these: the browser ignores a scripted one.
+_FILE_PICKER_RE = re.compile(r"\b(?:alleg|attach|carica|upload|sfoglia|browse|scegli file|choose file|importa|import)", re.IGNORECASE)
 CLICK_TOOLS: set[str] = {
     "desktop_click",
     "desktop_click_element",
@@ -105,6 +108,8 @@ CLICK_TOOLS: set[str] = {
 _COMMIT_RE = re.compile(
     r"\b(?:salva|salvare|save|elimina|eliminare|delete|cancella|cancellare|rimuovi|rimuovere|remove|svuota|"
     r"conferma|confermare|confirm|submit|scarica|download|invia|inviare|send|paga|pagare|pay|acquista|acquistare|"
+    r"trasferisci|trasferire|transfer|bonifico|firma|firmare|sign(?! in)|prenota|prenotare|book now|disdici|disdire|abbonati|subscribe|"
+    r"approva|approvare|approve|inoltra|inoltrare|forward|rispondi a tutti|reply all|archivia|archive|"
     r"compra|buy|registra|registrare|register|contabilizza|contabilizzare|ordina ora|place order|emetti|emettere|pubblica|pubblicare|publish|disinstalla|uninstall|formatta)\b",
     re.IGNORECASE,
 )
@@ -126,6 +131,17 @@ def _is_commit_hotkey(keys: Any) -> bool:
     except (ValueError, TypeError):
         return False
     return any(combo <= pressed for combo in _COMMIT_HOTKEYS)
+
+
+GUIDED_TOOLS: set[str] = {
+    "dom_navigate", "dom_switch_tab", "browser_navigate", "desktop_open_app_or_url", "desktop_focus_window", "dom_list_elements",
+    "dom_read_page",
+}  # fmt: skip
+
+
+def _message_shown(text: Any, result: dict[str, Any]) -> bool:
+    shown = pixels.fold(" ".join(result.get("screen_now_shows") or []))
+    return bool(shown) and pixels.fold(str(text or ""))[:60] in shown
 
 
 def _int(value: Any, default: int = 0) -> int:
@@ -410,7 +426,8 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
                 properties={
                     "target": types.Schema(type=types.Type.STRING, description="Element id or field label/placeholder"),
                     "value": types.Schema(type=types.Type.STRING, description="Value to write into the field"),
-                    "press_enter": types.Schema(type=types.Type.BOOLEAN, description="Submit/press Enter after filling"),
+                    "press_enter": types.Schema(type=types.Type.BOOLEAN, description="Submit/press Enter after filling. In a chat it sends the message"),
+                    "append": types.Schema(type=types.Type.BOOLEAN, description="true adds the text after what is already there (notes, documents) instead of replacing it"),
                 },
                 required=["target", "value"],
             ),
@@ -539,6 +556,7 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
                                 "x": types.Schema(type=types.Type.INTEGER),
                                 "y": types.Schema(type=types.Type.INTEGER),
                                 "press_enter": types.Schema(type=types.Type.BOOLEAN),
+                                "append": types.Schema(type=types.Type.BOOLEAN),
                                 "ms": types.Schema(type=types.Type.INTEGER),
                             },
                             required=["action"],
@@ -653,12 +671,17 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
             description="Interrompe immediatamente il task Antigravity attualmente in esecuzione.",
             parameters=types.Schema(type=types.Type.OBJECT, properties={}),
         ),
+        *assistant_tools.DECLARATIONS,
     ]
 
 
 def build_live_config(settings: AppSettings, resume_handle: str | None = None) -> types.LiveConnectConfig:
     template = SYSTEM_INSTRUCTIONS.get(settings.language, SYSTEM_INSTRUCTIONS["en"])
-    instruction = template.format(skills_index=skills.format_skills_index_for_prompt())
+    instruction = template.format(
+        skills_index=skills.format_skills_index_for_prompt(),
+        memory=memory.for_prompt(),
+        now=web.now_line(settings.language),
+    )
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
         system_instruction=instruction,
@@ -704,6 +727,7 @@ class LiveBridgeSession:
         self._release_ui: dict[str, Callable[[], None]] = {}
         self._conversation = 0  # grows when Gemini starts from scratch: older calls no longer mean anything to it
         self._executing: set[str] = set()
+        self._guides_given: set[str] = set()
         self._session: Any = None
         self._resume_handle: str | None = None
         self._reconnects = 0
@@ -759,8 +783,12 @@ class LiveBridgeSession:
         if tool_name not in ALL_MUTATING_TOOLS:
             return False
         args = args or {}
+        if tool_name in assistant_tools.NAMES:
+            return assistant_tools.needs_approval(tool_name, args)
+        if self._sends_message(tool_name, args):
+            return True
         if tool_name == "desktop_press_hotkey":
-            return _is_commit_hotkey(args.get("keys"))
+            return _is_commit_hotkey(args.get("keys")) or self._deletes_with_key(args.get("keys"))
         if tool_name == "office_command":
             return args.get("command") == "save"
         if tool_name == "word_edit":
@@ -776,6 +804,36 @@ class LiveBridgeSession:
         labels += [(resolved or {}).get(k) for k in ("label", "element_name")]
         return any(isinstance(v, str) and _COMMIT_RE.search(v) for v in labels)
 
+    @staticmethod
+    def _sends_message(name: str, args: dict[str, Any]) -> bool:
+        """Enter in a chat or in a mail reaches other people, and there is no button whose name would tell."""
+        steps = args.get("steps") if name == "desktop_run_sequence" else None
+        calls = [s for s in steps or [] if isinstance(s, dict)] or [{**args, "action": name}]
+        for call in calls:
+            action, field = str(call.get("action")), ""
+            keys = [str(k).lower() for k in call.get("keys") or []]
+            if not call.get("press_enter") and keys not in (["enter"], ["return"]):
+                continue
+            if action == "dom_fill":
+                page = browser_dom.current_page()
+                place = f"{page['url']} {page['title']}"
+                field = browser_dom.label_for(call.get("target", "")) or str(call.get("target") or "")
+            else:
+                hwnd = win32.target_hwnd()
+                place = f"{win32.window_title(hwnd)} {win32.process_name(hwnd)}"
+                mark = som.get_som_mark(_int(call.get("mark_id"))) if call.get("mark_id") else None
+                field = str(mark["name"] if mark else desktop.get_focused_control_info().get("name") or "")
+            if app_guides.sends_a_message(place, field):
+                return True
+        return False
+
+    @staticmethod
+    def _deletes_with_key(keys: Any) -> bool:
+        """Delete removes a character inside a field, and a file, a mail or a record anywhere else."""
+        if [str(k).lower() for k in keys or []] not in (["delete"], ["del"], ["canc"]):
+            return False
+        return desktop.get_focused_control_info().get("type") not in {"Edit", "ComboBox", "Document"}
+
     def _is_destructive(self, tool_name: str, args: dict[str, Any], resolved: dict[str, Any] | None) -> bool:
         """Deletes something, whatever the tool used to press the button."""
         labels = [args.get("name"), args.get("target"), (resolved or {}).get("label")]
@@ -783,6 +841,8 @@ class LiveBridgeSession:
             labels.append(browser_dom.label_for(args.get("target", "")))
         if tool_name == "word_edit" and args.get("action") == "delete":
             return True
+        if tool_name in assistant_tools.NAMES:
+            return assistant_tools.needs_approval(tool_name, args) and args.get("action") != "save" and tool_name != "open_draft"
         for step in args.get("steps") or []:
             if isinstance(step, dict) and "click" in str(step.get("action")):
                 mark = som.get_som_mark(_int(step.get("mark_id"))) or {}
@@ -986,6 +1046,7 @@ class LiveBridgeSession:
                     step.get("value", ""),
                     bool(step.get("press_enter", False)),
                     port=self.settings.cdp_port,
+                    append=bool(step.get("append", False)),
                 )
             elif act == "dom_click":
                 r = await browser_dom.dom_click(step.get("target", ""), port=self.settings.cdp_port)
@@ -1193,13 +1254,16 @@ class LiveBridgeSession:
                 args.get("value", ""),
                 bool(args.get("press_enter", False)),
                 port=self.settings.cdp_port,
+                append=bool(args.get("append", False)),
             )
+        if name in assistant_tools.NAMES:
+            return await assistant_tools.run(name, args, self.settings)
         if name == "dom_navigate":
             return await browser_dom.dom_navigate(args.get("url", ""), port=self.settings.cdp_port)
         if name == "dom_list_tabs":
-            return await browser_dom.dom_list_tabs()
+            return await browser_dom.dom_list_tabs(self.settings.cdp_port)
         if name == "dom_switch_tab":
-            return await browser_dom.dom_switch_tab(args.get("query", ""))
+            return await browser_dom.dom_switch_tab(args.get("query", ""), self.settings.cdp_port)
         if name == "desktop_som_snapshot":
             meta, som_jpeg = await asyncio.to_thread(
                 som.desktop_som_snapshot,
@@ -1343,10 +1407,13 @@ class LiveBridgeSession:
         report: Any,
     ) -> tuple[str, dict[str, Any]]:
         """Resolve target -> ask approval if needed -> act -> push a fresh frame."""
-        if name not in UNQUEUED_TOOLS and name != "shell_run" and win32.is_session_locked():
+        if self.tracker.first_action:  # nothing done yet in this request
+            await asyncio.to_thread(desktop.unpark_mouse)
+        if name not in UNQUEUED_TOOLS and name not in assistant_tools.WORK_WHEN_LOCKED and name != "shell_run" and win32.is_session_locked():
             return "error", {
                 "status": "error",
-                "error": "The PC is locked: mouse, keyboard and screen are unavailable until the user unlocks it. Tell the user.",
+                "error": "The PC is locked, or Windows is asking for an administrator's permission: mouse, keyboard and screen are unavailable "
+                "until the user deals with it in person. Tell the user.",
             }
         echo = self._echoes.pop(call_id, "")
         if echo == "block":
@@ -1371,7 +1438,8 @@ class LiveBridgeSession:
         if name in FOCUS_TOOLS:
             target_window = await asyncio.to_thread(desktop.ensure_target_foreground)
 
-        if name in WEB_REDIRECTED_TOOLS and await self._web_page_in_front():
+        picker = name == "desktop_click_element" and _FILE_PICKER_RE.search(str(args.get("name") or ""))
+        if name in WEB_REDIRECTED_TOOLS and not picker and await self._web_page_in_front():
             return "error", {
                 "status": "use_dom_tools",
                 "message": (
@@ -1440,6 +1508,11 @@ class LiveBridgeSession:
 
         if name == "shell_run":
             self.tracker.ran(args, result)
+        if name == "dom_fill" and result.get("field_now_empty") and _message_shown(args.get("value"), result):
+            result["verified"] = True  # the box is empty and the text is in the conversation: it was sent
+        guide = await asyncio.to_thread(self._guide, name, result)
+        if guide:
+            result["guide"] = guide
         if name in SCREEN_TOOLS and target_window and win32.window_gone(target_window):
             result["window_closed"] = True
 
@@ -1457,6 +1530,15 @@ class LiveBridgeSession:
             # A sequence that stopped half-way has still changed something
             self.tracker.acted(name, args, result, failed and result.get("status") != "partial_error", before)
         return ("error" if failed else "completed"), result
+
+    def _guide(self, name: str, result: dict[str, Any]) -> str:
+        """What is worth knowing about the program just reached, once per conversation."""
+        if name not in GUIDED_TOOLS or result.get("status") not in {"ok", "warning"}:
+            return ""
+        clues = [str(result.get(k) or "") for k in ("url", "title", "window", "focused_title")]
+        if name.startswith("desktop_"):
+            clues.append(win32.process_name(win32.target_hwnd()))
+        return app_guides.guide_for(*clues, known=self._guides_given)
 
     async def _web_page_in_front(self) -> bool:
         hwnd = win32.target_hwnd()
@@ -1747,6 +1829,24 @@ class LiveBridgeSession:
                 await self.emergency_stop()
                 return
 
+    async def _watch_reminders(self) -> None:
+        """Says the reminders that are due, waiting for a pause so as not to talk over the user or an action."""
+        while not self._stopped:
+            await asyncio.sleep(2.0)
+            if self._session is None or self.active_tool_tasks or self.pending_approvals or self._turn_text:
+                continue
+            ready = await asyncio.to_thread(reminders.due)
+            if not ready:
+                continue
+            listing = "; ".join(f"{r['text']} ({r['at'].replace('T', ' ')[:16]})" for r in ready)
+            await self._ws_send_json({"type": "reminder", "text": listing})
+            text = (
+                f"[MESSAGGIO DI SISTEMA, non parla l'utente] Promemoria scaduto: {listing}. Dillo all'utente in una frase, senza usare strumenti."
+                if self.settings.language == "it"
+                else f"[SYSTEM MESSAGE, this is not the user] Reminder due: {listing}. Tell the user in one sentence, using no tools."
+            )
+            await self._forward("send_client_content", turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+
     async def _watch_stall(self) -> None:
         """Wakes the model up when it received a tool result and then went silent, leaving the task half done."""
         while not self._stopped:
@@ -1774,6 +1874,7 @@ class LiveBridgeSession:
     def _forget_conversation(self) -> None:
         """What waits in the queue or for a yes belongs to the lost conversation; what is already running finishes."""
         self._conversation += 1
+        self._guides_given.clear()
         self._resume_handle = None
         self._waiting_since = 0.0
         self._cancel_check()
@@ -1801,6 +1902,7 @@ class LiveBridgeSession:
         recv_browser: asyncio.Task[None] | None = None
         restarted = ""
         stall_watch = asyncio.create_task(self._watch_stall())
+        reminder_watch = asyncio.create_task(self._watch_reminders())
         try:
             while not self._stopped:
                 error: BaseException | None = None
@@ -1861,6 +1963,7 @@ class LiveBridgeSession:
                 await asyncio.sleep(0.3 * (self._reconnects - 1))
         finally:
             stall_watch.cancel()
+            reminder_watch.cancel()
             if recv_browser is not None and not recv_browser.done():
                 recv_browser.cancel()
             await self.emergency_stop()

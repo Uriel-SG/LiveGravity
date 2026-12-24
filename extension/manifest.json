@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LiveGravity DOM Bridge",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Connects your authenticated Chrome browser tabs directly to LiveGravity (127.0.0.1:8765) for fast, precise DOM automation.",
   "permissions": [
     "tabs",

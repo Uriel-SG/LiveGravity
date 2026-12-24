@@ -6,9 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from backend.config import PROJECT_ROOT
+from backend.config import DATA_DIR
 
-SKILLS_DIR = PROJECT_ROOT / "skills"
+SKILLS_DIR = DATA_DIR / "skills"
 MAX_INDEXED_SKILLS = 60
 
 

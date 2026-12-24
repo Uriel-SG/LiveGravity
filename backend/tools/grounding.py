@@ -10,7 +10,7 @@ from google import genai
 from google.genai import types
 from PIL import Image, ImageDraw
 
-from backend.tools import desktop, office, pixels, win32
+from backend.tools import desktop, office, pixels, slides, spreadsheet, win32
 
 _CLIENT_CACHE: dict[str, genai.Client] = {}
 
@@ -444,6 +444,16 @@ def locate_target_on_screen(
     }
 
 
+def _document_facts() -> str:
+    """Content of the Office document in front: exact where the image is only an impression."""
+    program = win32.process_name(win32.target_hwnd())
+    if program == "excel.exe":
+        return spreadsheet.sheet_facts()
+    if program == "powerpnt.exe":
+        return slides.deck_facts()
+    return office.word_facts()
+
+
 def verify_screen_state(
     expected_state: str,
     api_key: str,
@@ -475,7 +485,7 @@ def verify_screen_state(
         parts.append("Actions performed:\n" + "\n".join(actions))
     if reply:
         parts.append(f"Assistant's last words: {reply}")
-    facts = office.word_facts()
+    facts = _document_facts()
     if facts:
         parts.append(facts)
     elif pixels.available():

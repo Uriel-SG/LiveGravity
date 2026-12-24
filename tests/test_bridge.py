@@ -492,8 +492,9 @@ def test_chrome_extension_ws_bridge_and_routing(tmp_path: Path) -> None:
 
     with client.websocket_connect("/ws/extension") as ws:
         ws.send_text(json.dumps({"type": "hello", "version": "1.0.0"}))
+        assert json.loads(ws.receive_text())["type"] == "reload"  # an old copy reads its files again
         status = client.get("/api/status").json()
-        assert status["extension"]["connected"] is True
+        assert status["extension"]["connected"] is True and status["extension"]["outdated"] is True
 
         ws.send_text(json.dumps({"type": "ping"}))
         pong = json.loads(ws.receive_text())

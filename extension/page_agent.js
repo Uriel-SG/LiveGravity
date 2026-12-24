@@ -1,7 +1,7 @@
 // LiveGravity page agent: the single DOM engine shared by the Chrome extension and the CDP bridge.
 // Installed once per document; element ids are stable for the life of the page and never reused.
 (() => {
-  const VERSION = 3;
+  const VERSION = 4;
   if (globalThis.__lgAgent && globalThis.__lgAgent.version === VERSION) return;
 
   const docId = Math.random().toString(36).slice(2, 10);
@@ -9,6 +9,7 @@
   const elementById = new Map();
   let nextId = 1;
   let textBefore = null;
+  let settledUrl = null;
 
   const CLICKABLE = [
     "a[href]", "button", 'input:not([type="hidden"])', "textarea", "select", "summary", "[onclick]",
@@ -27,7 +28,17 @@
   const norm = (text) =>
     squash(text).normalize("NFD").replace(/[̀-ͯ​]/g, "").toLowerCase().replace(/[\s.…:*]+$/, "");
   const tagOf = (el) => el.tagName.toLowerCase();
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // In a covered or background page Chrome fires timers once per second, which made every action take seconds:
+  // messages are not slowed down.
+  const sleep = (ms) => {
+    if (document.visibilityState === "visible") return new Promise((resolve) => setTimeout(resolve, ms));
+    return new Promise((resolve) => {
+      const until = Date.now() + ms;
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => (Date.now() >= until ? (channel.port1.close(), resolve()) : channel.port2.postMessage(0));
+      channel.port2.postMessage(0);
+    });
+  };
 
   // Walks open shadow roots and, over CDP, same-origin iframes (the extension visits frames itself).
   function queryAll(selector, crawlFrames) {
@@ -82,6 +93,43 @@
     return lines;
   }
 
+  // Mail and chat pages report "loaded" seconds before they show anything: wait for the text to stop growing,
+  // but only the first time a page (or a view of it) is looked at.
+  async function settle(crawlFrames, maxWait = 3500) {
+    if (settledUrl === location.href) return;
+    const started = Date.now();
+    let size = -1;
+    let still = 0;
+    while (Date.now() - started < maxWait) {
+      const now = visibleLines(crawlFrames).join("").length;
+      const spinner = document.querySelector('[role="progressbar"], [aria-busy="true"]');
+      const busy = document.readyState !== "complete" || (now < 400 && spinner && isVisible(spinner));
+      still = now === size ? still + 1 : 0;
+      size = now;
+      if (!busy && still >= (size > 40 ? 3 : 8)) break;
+      await sleep(90);
+    }
+    settledUrl = location.href;
+  }
+
+  // Text of the page for reading: the main part, without menus, in pieces.
+  async function read(from, maxChars, filterText, crawlFrames) {
+    await settle(crawlFrames);
+    const dialogs = [...document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')].filter(isVisible);
+    const mains = [...document.querySelectorAll('main, [role="main"], article')].filter((el) => isVisible(el) && squash(el.innerText).length > 200);
+    const outer = mains.filter((el) => !mains.some((other) => other !== el && other.contains(el)));
+    const parts = dialogs.length ? dialogs : outer.length ? outer : null;
+    let lines = parts ? parts.flatMap((el) => el.innerText.split("\n")) : visibleLines(crawlFrames);
+    lines = lines.map(squash).filter((line, i, all) => line && line !== all[i - 1]);
+    const needle = norm(filterText);
+    if (needle) lines = lines.filter((_, i) => [i - 1, i, i + 1].some((k) => norm(lines[k]).includes(needle)));
+    const text = lines.join("\n");
+    const piece = text.slice(from, from + maxChars);
+    const result = { status: "ok", ...page(), part: parts ? (dialogs.length ? "dialog" : "main") : "whole page", text: piece, total_chars: text.length };
+    if (from + maxChars < text.length) result.more_from = from + maxChars;
+    return result;
+  }
+
   // What the page answered to the last action: messages, dialogs, new rows.
   async function news(crawlFrames, maxWait = 450) {
     if (!textBefore) return [];
@@ -114,6 +162,7 @@
       () => (el.labels && el.labels.length ? captionOf(el.labels[0], el) : ""),
       () => (tag === "input" && ["submit", "button", "reset"].includes(type) ? el.value : ""),
       () => el.getAttribute("placeholder"),
+      () => el.getAttribute("aria-placeholder") || el.getAttribute("data-placeholder"),
       () => (["input", "select", "textarea"].includes(tag) || el.isContentEditable ? "" : el.innerText || el.textContent),
       () => el.getAttribute("title"),
       () => el.querySelector?.("img[alt], svg[aria-label]")?.getAttribute("alt"),
@@ -154,6 +203,9 @@
       info.value = el.value ? "(hidden)" : "";
     } else if (tagOf(el) === "select") {
       info.value = squash(el.selectedOptions[0]?.text).slice(0, 80);
+    } else if (el.isContentEditable && el.matches(FILLABLE)) {
+      info.value = squash(el.innerText).slice(0, 80);
+      if (!info.value) delete info.value;
     } else if (typeof el.value === "string" && el.value && type !== "submit" && type !== "button") {
       info.value = el.value.slice(0, 80);
     }
@@ -167,7 +219,8 @@
     return { url: location.href, title: document.title };
   }
 
-  function list(filterText, maxItems, crawlFrames) {
+  async function list(filterText, maxItems, crawlFrames) {
+    await settle(crawlFrames);
     const needle = norm(filterText);
     const out = [];
     let offscreen = 0;
@@ -309,7 +362,13 @@
   }
 
   async function prepare(target, kind, doc, crawlFrames) {
-    const found = resolve(target, kind, doc, crawlFrames);
+    let found = resolve(target, kind, doc, crawlFrames);
+    // Asked right after a page or a panel was opened: give it a moment before saying that it is not there.
+    for (const until = Date.now() + 1300; found.status === "not_found" && Date.now() < until; ) {
+      await settle(crawlFrames);
+      await sleep(80);
+      found = resolve(target, kind, doc, crawlFrames);
+    }
     if (found.status !== "ok") return failure(found, target);
     const el = found.el;
     textBefore = visibleLines(crawlFrames);
@@ -368,14 +427,62 @@
     else el.value = value;
   }
 
-  async function fill(target, value, pressEnter, doc, crawlFrames) {
+  // Rich editors (Lexical in WhatsApp, ProseMirror, Quill, Draft...) keep their own model: go through the events they
+  // listen to. A line break typed as Enter would send a chat message, a pasted one does not.
+  // where: "replace" (all the content), "start" or "end".
+  async function writeRich(el, text, where) {
+    const root = el.ownerDocument;
+    const selection = root.getSelection();
+    const range = root.createRange();
+    range.selectNodeContents(el);
+    if (where !== "replace" || !squash(el.innerText)) {
+      // A caret inside the first or last block, as a click would leave it
+      let spot = el;
+      const next = () => (where === "end" ? spot.lastChild : spot.firstChild);
+      while (next() && next().nodeName !== "BR") spot = next();
+      range.selectNodeContents(spot);
+      range.collapse(where !== "end");
+      if (where === "end" && squash(el.innerText) && !/^\s/.test(text)) text = `\n${text}`; // a note starts on its own line
+    }
+    selection.removeAllRanges();
+    selection.addRange(range);
+    await sleep(40); // editors copy the selection into their model on the next tick
+    const arrived = () => squash(el.innerText).includes(squash(text));
+    if (text.includes("\n")) {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      const taken = !el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true, composed: true }));
+      await sleep(60);
+      if (taken && arrived()) return;
+      if (!taken) {
+        text.split("\n").forEach((line, i) => {
+          if (i) root.execCommand("insertParagraph");
+          if (line) root.execCommand("insertText", false, line);
+        });
+        return;
+      }
+    }
+    if (!root.execCommand("insertText", false, text)) {
+      el.textContent = where === "end" ? `${el.textContent}${text}` : where === "start" ? `${text}${el.textContent}` : text;
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
+    }
+  }
+
+  // A mail being answered already holds the signature and the quoted message: new text goes above them.
+  function hasMailTail(el) {
+    return Boolean(el.querySelector('.gmail_signature, .gmail_quote, [id*="Signature"], [id*="signature"], blockquote'))
+      || /(^|\n)\s*--\s*(\n|$)/.test(el.innerText);
+  }
+
+  async function fill(target, value, pressEnter, doc, crawlFrames, append) {
     const ready = await prepare(target, "fill", doc, crawlFrames);
     if (ready.status !== "ok") return ready;
     const el = elementById.get(ready.id).deref();
     const text = String(value);
     const type = (el.getAttribute("type") || "").toLowerCase();
-    const root = el.ownerDocument;
     let matched;
+    let added = append;
+    let replaced = "";
     el.focus({ preventScroll: true });
 
     if (type === "checkbox" || type === "radio") {
@@ -394,18 +501,12 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
       matched = el.value === option.value;
     } else if (el.isContentEditable) {
-      // Rich editors (Quill, Lexical, Draft...) keep their own model: go through the editing pipeline.
-      const range = root.createRange();
-      range.selectNodeContents(el);
-      const selection = root.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      if (!root.execCommand("insertText", false, text)) {
-        el.textContent = text;
-        el.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
-      }
+      const where = append ? "end" : hasMailTail(el) ? "start" : "replace";
+      added = where !== "replace";
+      replaced = added ? "" : squash(el.innerText);
+      await writeRich(el, where === "start" ? `${text.trimEnd()}\n` : text, where);
     } else if ("value" in el) {
-      setNative(el, text);
+      setNative(el, append ? `${el.value}${text}` : text);
       el.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } else {
@@ -414,9 +515,10 @@
 
     await sleep(30); // frameworks may rewrite the value on the next tick
     const now = el.isContentEditable ? el.innerText : tagOf(el) === "select" ? squash(el.selectedOptions[0]?.text) : el.value;
-    if (matched === undefined) matched = squash(now) === squash(text);
+    if (matched === undefined) matched = added ? squash(now).includes(squash(text)) : squash(now) === squash(text);
     const { x, y, local, covered_by, value: _old, ...info } = ready;
     const result = { ...info, verified_value: type === "password" ? "(hidden)" : String(now || "").slice(0, 120), matched };
+    if (replaced && replaced !== squash(text)) result.replaced_text = replaced.slice(0, 300);
     if (!matched) result.warning = "The page changed or rejected the value: compare verified_value before continuing.";
 
     if (pressEnter) {
@@ -427,9 +529,19 @@
       if (proceed && el.form && tagOf(el) !== "textarea") {
         try { el.form.requestSubmit(); } catch (_) { /* no submit button */ }
       }
-      await sleep(60);
+      Object.assign(result, await afterEnter(ready.id, false));
     }
     return { ...result, ...page() };
+  }
+
+  // What Enter did: a chat box that is empty again and a new line on the page mean that the message left.
+  async function afterEnter(id, crawlFrames) {
+    const shown = await news(crawlFrames, 900);
+    const el = elementById.get(Number(id))?.deref();
+    const out = {};
+    if (shown.length) out.screen_now_shows = shown;
+    if (el && el.isConnected && !el.matches("select")) out.field_now_empty = !squash(el.isContentEditable ? el.innerText : el.value);
+    return out;
   }
 
   // Used by the extension to choose the right frame before acting on a text label.
@@ -438,5 +550,5 @@
     return { score: best, count: twins.length };
   }
 
-  globalThis.__lgAgent = { version: VERSION, list, prepare, click, fill, probe, news, checkedNow };
+  globalThis.__lgAgent = { version: VERSION, list, prepare, click, fill, probe, news, checkedNow, read, afterEnter };
 })();

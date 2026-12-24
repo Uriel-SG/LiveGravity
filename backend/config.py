@@ -9,7 +9,21 @@ from dotenv import dotenv_values, set_key
 from pydantic import BaseModel, Field
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_ENV_PATH = PROJECT_ROOT / ".env"
+
+
+def _data_dir() -> Path:
+    """Where settings, skills, memory and logs live. An installed copy keeps them apart from the program, so that updating
+    or removing it never touches them; a copy of the source keeps them in its own folder."""
+    chosen = os.environ.get("LIVEGRAVITY_DATA", "").strip()
+    if chosen:
+        return Path(chosen)
+    if (PROJECT_ROOT / "installed.txt").exists():
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LiveGravity"
+    return PROJECT_ROOT
+
+
+DATA_DIR = _data_dir()
+DEFAULT_ENV_PATH = DATA_DIR / ".env"
 
 PRESET_MODELS: list[str] = [
     "gemini-live-1",

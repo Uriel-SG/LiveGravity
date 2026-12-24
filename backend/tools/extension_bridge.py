@@ -7,6 +7,11 @@ from typing import Any
 
 from fastapi import WebSocket
 
+from backend.config import PROJECT_ROOT
+
+
+CURRENT_VERSION = str(json.loads((PROJECT_ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))["version"])
+
 
 class ChromeExtensionBridge:
     """Manages the local WebSocket link to the unpacked LiveGravity Chrome MV3 extension."""
@@ -15,12 +20,14 @@ class ChromeExtensionBridge:
         self._ws: WebSocket | None = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._send_lock = asyncio.Lock()
+        self.version = ""
+        self._reloaded_from = ""
 
     def is_connected(self) -> bool:
         return self._ws is not None
 
     def status(self) -> dict[str, Any]:
-        return {"connected": self.is_connected()}
+        return {"connected": self.is_connected(), "version": self.version, "outdated": self.is_connected() and self.version != CURRENT_VERSION}
 
     async def handle_websocket(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -35,6 +42,12 @@ class ChromeExtensionBridge:
                     continue
 
                 mtype = msg.get("type")
+                if mtype == "hello":
+                    self.version = str(msg.get("version") or "")
+                    if self.version != CURRENT_VERSION and self._reloaded_from != self.version:
+                        self._reloaded_from = self.version  # once: a copy loaded from another folder would never catch up
+                        async with self._send_lock:
+                            await websocket.send_text(json.dumps({"type": "reload"}))
                 if mtype == "ping":
                     async with self._send_lock:
                         await websocket.send_text(json.dumps({"type": "pong"}))

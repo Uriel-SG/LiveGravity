@@ -51,6 +51,10 @@ function connect() {
     } catch (_) {
       return;
     }
+    if (msg.type === "reload") {
+      chrome.runtime.reload(); // the files on disk are newer: an unpacked extension does not update by itself
+      return;
+    }
     if (msg.type === "ping") {
       sendJson({ type: "pong" });
       return;
@@ -92,6 +96,24 @@ async function pickTargetTab() {
   const inFocus = (t) => (t.active && t.windowId === focusedWindowId ? 1 : 0);
   candidates.sort((a, b) => inFocus(b) - inFocus(a) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
   return candidates[0] || null;
+}
+
+// The page the user is working on is never replaced by another site: a half-written mail or form would be lost.
+async function chooseTabFor(url) {
+  const wanted = new URL(url);
+  const tabs = await chrome.tabs.query({});
+  const hostOf = (t) => { try { return new URL(t.url).host; } catch (_) { return ""; } };
+  if (wanted.pathname === "/" && !wanted.search && !wanted.hash) {
+    // "Open WhatsApp": a second copy of a web app would disconnect the first one or lose its state.
+    const open = tabs.filter((t) => hostOf(t) === wanted.host && !isLiveGravityUrl(t.url));
+    open.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    if (open.length) return { tab: open[0], how: "already_open" };
+  }
+  const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (front && /^(chrome|edge|about):/.test(front.url || "") && /newtab|new-tab|blank/.test(front.url)) return { tab: front, how: "empty_tab" };
+  const target = await pickTargetTab();
+  if (target && target.active && hostOf(target) === wanted.host) return { tab: target, how: "same_site" };
+  return { tab: null, how: "new_tab" };
 }
 
 async function waitForLoad(tabId, timeoutMs = 9000) {
@@ -182,7 +204,7 @@ async function act(tab, kind, params) {
   const doc = params.docs ? params.docs[frameId] || "" : "";
   const args = kind === "click"
     ? [localTarget, doc]
-    : [localTarget, String(params.value ?? ""), Boolean(params.press_enter), doc, false];
+    : [localTarget, String(params.value ?? ""), Boolean(params.press_enter), doc, false, Boolean(params.append)];
   const before = tab.url;
   let result;
   const navigation = watchNavigation(tab.id);
@@ -234,19 +256,22 @@ async function handleCommand(method, params) {
     let url = String(params.url || "").trim();
     if (!url) return { status: "error", error: "url is empty" };
     if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
-    const tab = await pickTargetTab();
+    const { tab, how } = params.same_tab ? { tab: await pickTargetTab(), how: "same_tab" } : await chooseTabFor(url);
     let tabId;
     if (tab) {
-      await chrome.tabs.update(tab.id, { url, active: true });
+      await chrome.tabs.update(tab.id, how === "already_open" ? { active: true } : { url, active: true });
       await chrome.windows.update(tab.windowId, { focused: true });
       tabId = tab.id;
     } else {
-      tabId = (await chrome.tabs.create({ url, active: true })).id;
+      const created = await chrome.tabs.create({ url, active: true });
+      await chrome.windows.update(created.windowId, { focused: true });
+      tabId = created.id;
     }
     const loaded = await waitForLoad(tabId);
     return {
       status: "ok",
       source: "chrome_extension",
+      opened_in: how,
       tab_id: tabId,
       url: loaded.url || url,
       title: loaded.title || "",
@@ -262,6 +287,17 @@ async function handleCommand(method, params) {
   if (method === "dom_list_elements") {
     const max = Math.max(1, Math.min(100, Number(params.max_elements || 50)));
     return listAllFrames(tab.id, String(params.filter_text || ""), max);
+  }
+  if (method === "dom_read_page") {
+    const args = [Number(params.from || 0), Number(params.max_chars || 6000), String(params.filter_text || ""), false];
+    const frames = (await runAgent(tab.id, "read", args)).filter((f) => f.result && f.result.text);
+    if (!frames.length) return { status: "error", error: "The page has no readable text yet." };
+    frames.sort((a, b) => a.frameId - b.frameId);
+    const main = frames.find((f) => f.frameId === 0) || frames[0];
+    const inner = frames.filter((f) => f !== main && f.result.total_chars > 200).slice(0, 3);
+    const out = { ...main.result, source: "chrome_extension" };
+    if (inner.length) out.frames = inner.map((f) => f.result.text.slice(0, 3000));
+    return out;
   }
   if (method === "dom_click") return act(tab, "click", params);
   if (method === "dom_fill") return act(tab, "fill", params);

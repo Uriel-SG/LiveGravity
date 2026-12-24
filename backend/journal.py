@@ -14,9 +14,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from backend.config import PROJECT_ROOT
+from backend.config import DATA_DIR
 
-LOGS_DIR = PROJECT_ROOT / "logs"
+LOGS_DIR = DATA_DIR / "logs"
 KEEP_DAYS = 14
 MAX_TEXT = 700
 MAX_ITEMS = 25
