@@ -81,7 +81,6 @@ def _open_window(port: int, profile: Path) -> subprocess.Popen[bytes] | None:
         f"--app={url}", f"--user-data-dir={profile}", "--window-size=1360,860", "--no-first-run", "--no-default-browser-check",
         "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
-        *(["--disable-features=Translate"] if IS_MAC else []),  # it would offer to translate our page
     ]  # fmt: skip
     return subprocess.Popen([exe, *options])
 

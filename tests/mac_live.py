@@ -357,6 +357,7 @@ def _() -> Any:
     alone.stdin.flush()
     time.sleep(6)
     alive = alone.poll() is None
+    capture.grab().save(OUT / "banner_alone.png")
     alone.kill()
     said = alone.communicate()[1][-1500:]
     assert alive, said
@@ -436,6 +437,37 @@ def _() -> Any:
     actions = [e["action"] for e in events]
     assert "hotkey" in actions and "click_left" in actions, events
     return [{k: e[k] for k in ("action", "keys", "element_name", "value", "text") if k in e} for e in events]
+
+
+@step("web page through Chrome")
+def _() -> Any:
+    from backend.tools import browser_dom
+
+    started = browser_dom.launch_debug_browser(9333, "about:blank")
+    assert started["status"] == "ok", started
+    time.sleep(6)
+
+    async def visit() -> Any:
+        page = await browser_dom.dom_navigate("https://example.com", 9333)
+        assert page["status"] == "ok", page
+        listed = await browser_dom.dom_list_elements("", 20, 9333)
+        return page.get("title"), listed["elements"][:2]
+
+    return asyncio.run(visit())
+
+
+@step("web page read without the bridge")
+def _() -> Any:
+    desktop.desktop_focus_window("Example Domain")
+    done = desktop.browser_navigate("https://www.iana.org/help/example-domains")
+    time.sleep(3)
+    listed = desktop.desktop_list_elements(max_elements=100)
+    names = [e["name"] for e in listed["elements"] if e["type"] == "Hyperlink"]
+    assert names, (done, listed)
+    for w in win32.app_windows():
+        if win32.is_browser_hwnd(w["hwnd"]):
+            win32.close_window(w["hwnd"])
+    return done["method"], names[:8]
 
 
 @step("the page in its own window")

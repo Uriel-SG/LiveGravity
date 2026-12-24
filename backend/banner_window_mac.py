@@ -16,6 +16,7 @@ import time
 from typing import Any
 
 import objc
+import Quartz  # noqa: F401 - it teaches PyObjC the colours of the layers
 from AppKit import (
     NSApplication,
     NSBackingStoreBuffered,
@@ -100,9 +101,9 @@ class Banner(NSObject):
         self.panel = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
             NSMakeRect(0, 0, WIDTH, 120), _BORDERLESS_NONACTIVATING, NSBackingStoreBuffered, False
         )
-        self.panel.setLevel_(25)  # above ordinary windows and the menu bar
         self.panel.setHidesOnDeactivate_(False)
         self.panel.setFloatingPanel_(True)
+        self.panel.setLevel_(25)  # above ordinary windows and the menu bar; the line before would lower it
         self.panel.setBecomesKeyOnlyIfNeeded_(True)
         self.panel.setCollectionBehavior_(_EVERY_SPACE)
         self.panel.setOpaque_(False)

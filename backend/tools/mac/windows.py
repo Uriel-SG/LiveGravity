@@ -38,7 +38,9 @@ def info_of(hwnd: int) -> Any:
     if not hwnd or hwnd in (DOCK, DESKTOP):
         return None
     found = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionIncludingWindow, hwnd)
-    return found[0] if found else None
+    if found:
+        return found[0]
+    return next((w for w in listing(everything=True) if w["kCGWindowNumber"] == hwnd), None)  # in the Dock or hidden
 
 
 def rect_of(info: Any) -> Rect:

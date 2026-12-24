@@ -53,6 +53,6 @@ def test_legacy_form_is_rebuilt_from_pixels() -> None:
     assert field["name"] == "Scaffale" and pixels.fold(field["value"]) == pixels.fold("B-01")
     assert [e["name"] for e in found if e["type"] == "Button"] == ["Salva"]
     spa = next(e for e in found if e["name"] == "Rossi Spa")
-    assert spa["row"] == "C002 | Rossi Spa | Bologna"
+    assert pixels.fold(spa["row"]) == pixels.fold("C002 | Rossi Spa | Bologna")  # Vision may read O for 0: comparisons ignore it
     assert desktop.score_uia_match(spa, "Rossi Spa") > 0
     assert not any(desktop.score_uia_match(e, "Rossi Spa") for e in found if e["name"] == "Rossi Srl")
