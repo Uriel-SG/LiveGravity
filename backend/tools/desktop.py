@@ -615,7 +615,7 @@ class _ClipboardGuard:
     would otherwise paste the *old* content. Consecutive pastes share a single pending restore.
     """
 
-    DELAY = 0.7
+    DELAY = 1.8 if win32.IS_MAC else 0.7  # a busy Mac was seen reading it after more than a second
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

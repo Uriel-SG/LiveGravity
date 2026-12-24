@@ -105,7 +105,7 @@ def _() -> Any:
 def _() -> Any:
     clipboard.copy("mio testo")
     desktop.desktop_type_text(" ok")
-    wait(lambda: clipboard.paste() == "mio testo", 3)
+    wait(lambda: clipboard.paste() == "mio testo", 5)
     return clipboard.paste()
 
 
