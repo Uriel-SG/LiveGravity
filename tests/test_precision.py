@@ -522,3 +522,23 @@ def test_lock_request_uses_the_windows_function(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(win32, "lock_workstation", lambda: True)
     result = desktop.desktop_press_hotkey(["windows", "L"])
     assert result["status"] == "ok" and result["verified"] is True and pressed == []
+
+
+def test_what_the_user_copies_right_after_a_paste_is_not_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    board = {"text": "the user's"}
+    monkeypatch.setattr(desktop.pyperclip, "paste", lambda: board["text"])
+    monkeypatch.setattr(desktop.pyperclip, "copy", lambda text: board.update(text=text))
+    guard = desktop._ClipboardGuard()
+    guard.put("first")
+    guard.schedule_restore()
+    guard.put("second")  # two pastes in a row: the user's own content is still the one from before
+    guard.schedule_restore()
+    guard._restore(guard._generation)
+    assert board["text"] == "the user's"
+    guard.put("third")
+    guard.schedule_restore()
+    board["text"] = "copied in the meantime"
+    guard.put("fourth")
+    guard.schedule_restore()
+    guard._restore(guard._generation)
+    assert board["text"] == "copied in the meantime"
