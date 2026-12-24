@@ -291,6 +291,14 @@
           && el.ownerDocument.defaultView.getComputedStyle(el).cursor === "pointer") consider(el, 90);
       }
     }
+    if (best < 58 && kind === "click" && query.length >= 6) {
+      // "Anna Bianchini Fattura 112": a whole row named by several of its cells
+      const words = query.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+      for (const el of queryAll(ROWS, crawlFrames)) {
+        const text = ` ${norm(el.innerText).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+        if (text.length < 400 && isVisible(el) && words.every((w) => text.includes(` ${w} `))) consider(el, 58);
+      }
+    }
     // A link wrapping a button with the same caption is a single target: keep the innermost.
     twins = twins.filter((el) => !twins.some((other) => other !== el && el.contains(other)));
     if (twins.length > 1) {
@@ -356,6 +364,23 @@
     return Boolean(host && (el === host || el.contains(host)));
   }
 
+  // In a list of people or conversations: the entry opened and the others that begin with the same name.
+  const ROWS = 'li, tr, [role="row"], [role="listitem"], [role="option"], [role="gridcell"], [role="treeitem"]';
+  const firstLine = (el) => squash(String(el.innerText || "").split("\n").find((line) => line.trim()));
+  function namesakes(el, crawlFrames) {
+    const row = el.closest(ROWS);
+    const name = row ? firstLine(row).slice(0, 80) : "";
+    const first = norm(name).split(" ")[0];
+    if (first.length < 3) return {};
+    const others = new Set();
+    for (const other of queryAll(ROWS, crawlFrames)) {
+      if (other === row || other.contains(row) || row.contains(other) || !isVisible(other)) continue;
+      const line = firstLine(other).slice(0, 80);
+      if (norm(line).split(" ")[0] === first && norm(line) !== norm(name)) others.add(line);
+    }
+    return { entry: name, similar_entries: [...others].slice(0, 6) };
+  }
+
   function failure(found, target) {
     const { el, ...rest } = found;
     return { ...rest, target: String(target), ...page() };
@@ -383,6 +408,7 @@
     const point = centerOf(el);
     const hit = topmostAt(el, point.local);
     const ready = { status: "ok", ...describe(el), x: point.x, y: point.y, local: point.local, ...page() };
+    if (kind === "click") Object.assign(ready, namesakes(el, crawlFrames));
     if (row) ready.row = squash([...row.children].map((c) => c.innerText).join(" | ")).slice(0, 120);
     if (hit && !related(el, hit)) ready.covered_by = labelOf(hit) || tagOf(hit);
     return ready;

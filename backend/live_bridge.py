@@ -102,6 +102,7 @@ FOCUS_TOOLS: set[str] = {
 }
 # Window tools are a poor substitute on a page that the browser bridge can drive.
 WEB_REDIRECTED_TOOLS: set[str] = {"desktop_list_elements", "desktop_som_snapshot", "desktop_click_element"}
+_SEND_RE = re.compile(r"^(?:text:)?\s*(?:invia|send|inoltra|forward)\b", re.IGNORECASE)
 # Only a real click opens these: the browser ignores a scripted one.
 _FILE_PICKER_RE = re.compile(r"\b(?:alleg|attach|carica|upload|sfoglia|browse|scegli file|choose file|importa|import)", re.IGNORECASE)
 CLICK_TOOLS: set[str] = {
@@ -838,6 +839,16 @@ class LiveBridgeSession:
         return False
 
     @staticmethod
+    def _presses_send(name: str, args: dict[str, Any]) -> bool:
+        """The send button of a chat page."""
+        if name != "dom_click":
+            return False
+        page = browser_dom.current_page()
+        target = str(args.get("target") or "")
+        label = browser_dom.label_for(target) or target
+        return app_guides.sends_a_message(f"{page['url']} {page['title']}", label) and bool(_SEND_RE.search(label))
+
+    @staticmethod
     def _deletes_with_key(keys: Any) -> bool:
         """Delete removes a character inside a field, and a file, a mail or a record anywhere else."""
         if [str(k).lower() for k in keys or []] not in (["delete"], ["del"], ["canc"]):
@@ -1458,6 +1469,11 @@ class LiveBridgeSession:
                 ),
             }
 
+        sending = await asyncio.to_thread(self._sends_message, name, args) or self._presses_send(name, args)
+        doubt = self.tracker.doubtful_recipient() if sending else ""
+        if doubt:
+            return "error", {"status": "ask_the_user", "error": doubt}
+
         resolved, early_result = await self._pre_resolve_pointer_tool(name, args)
         if early_result is not None:
             return "error", early_result
@@ -1531,7 +1547,10 @@ class LiveBridgeSession:
             fresh_jpeg = await asyncio.to_thread(desktop.capture_live_jpeg_bytes)
             if fresh_jpeg:
                 await self._send_frame(session, fresh_jpeg)
+        if name == "dom_click" and result.get("status") == "ok":
+            self._note_contact(result)
         failed = result.get("status") in {"error", "partial_error", "ambiguous", "stale", "covered", "occluded", "not_found"}
+        self.tracker.outcome(name, failed)
         if name in SCREEN_TOOLS and name.startswith(("desktop_", "anchor_")):
             shown = await asyncio.to_thread(self._new_text_on_screen)
             if shown:
@@ -1540,6 +1559,18 @@ class LiveBridgeSession:
             # A sequence that stopped half-way has still changed something
             self.tracker.acted(name, args, result, failed and result.get("status") != "partial_error", before)
         return ("error" if failed else "completed"), result
+
+    def _note_contact(self, result: dict[str, Any]) -> None:
+        page = browser_dom.current_page()
+        place = f"{page['url']} {page['title']}"
+        # Not in a mailbox: there the answer goes to whoever wrote the mail that was opened
+        if app_guides.sends_a_message(place, "") and not re.search(r"mail|outlook|posta", place, re.IGNORECASE):
+            self.tracker.opened(result)
+            if result.get("similar_entries"):
+                result["similar_note"] = "Others here have a similar name: if the user did not say which one, ask before writing."
+                return
+        result.pop("entry", None)
+        result.pop("similar_entries", None)
 
     def _guide(self, name: str, result: dict[str, Any]) -> str:
         """What is worth knowing about the program just reached, once per conversation."""

@@ -11,10 +11,13 @@ import json
 import re
 from typing import Any
 
+from backend.tools.uia import norm_text
+
 MAX_CORRECTIONS = 2
 MAX_ACTIONS = 45  # one spoken request never needs more: beyond this the assistant is lost
 MAX_LOOKS = 60
 MAX_REPEATS = 4
+MAX_FAILURES = 3  # the same tool failing in a row, whatever it was asked
 MAX_SAME_LOOK = 8  # the same question to the screen, over and over, gives the same answer
 MAX_REFUSED = 8
 
@@ -50,6 +53,9 @@ class TaskTracker:
         self.refused = 0  # calls turned down in this request
         self._calls: dict[str, int] = {}
         self._acts = self._looks = 0
+        self._failures: dict[str, int] = {}
+        self.contact: dict[str, Any] = {}  # conversation opened last, and the entries with a similar name
+        self._asked_contact = ""
         self._same_looks: dict[str, int] = {}  # since the last action that worked: after it the screen is another one
         self._commands: set[str] = set()  # shell commands already carried out in this session
         self._switched: dict[str, bool] = {}  # checkboxes clicked in this request and their state
@@ -77,6 +83,7 @@ class TaskTracker:
             self.refused = 0
             self._calls.clear()
             self._same_looks.clear()
+            self._failures.clear()
             self._switched.clear()
             self._acts = self._looks = 0
             self.reply = ""
@@ -121,6 +128,12 @@ class TaskTracker:
                 "You have already looked at this several times in this request: looking again will not help. Try a really different way, "
                 "once, or tell the user in one sentence what is done and what is missing."
             )
+        if self._failures.get(name, 0) >= MAX_FAILURES and "click" not in name:
+            self.refused += 1
+            return (
+                f"'{name}' has just failed {MAX_FAILURES} times in a row: it does not work now, whatever you ask it. Do not call it again "
+                "in this request. Use another tool once, or tell the user in one sentence what could not be done."
+            )
         if name == "shell_run" and self.failed_checks and str(args.get("command", "")).strip() in self._commands:
             self.refused += 1
             return "This command has already been run: a correction never runs it again. If the user wants it repeated, ask."
@@ -128,6 +141,32 @@ class TaskTracker:
             self.refused += 1
             return "You already made this exact call several times in this request without progress. Change approach or ask the user."
         return ""
+
+    def outcome(self, name: str, failed: bool) -> None:
+        self._failures[name] = self._failures.get(name, 0) + 1 if failed else 0
+
+    def opened(self, result: dict[str, Any]) -> None:
+        """A row was clicked: if it is a conversation, the next message goes there."""
+        if result.get("entry"):
+            self.contact = {"name": str(result["entry"]), "similar": [str(s) for s in result.get("similar_entries") or []]}
+
+    def doubtful_recipient(self) -> str:
+        """The user said 'Mario' and there are Mario Rossi and Mario Rossini: a message to the wrong one cannot be taken
+        back. Asked once: after the answer the choice is theirs."""
+        name, similar = self.contact.get("name", ""), self.contact.get("similar") or []
+        if not similar or self._asked_contact == name:
+            return ""
+        said = set(re.findall(r"\w+", norm_text(self.request)))
+        others = set(re.findall(r"\w+", norm_text(" ".join(similar))))
+        telling = set(re.findall(r"\w+", norm_text(name))) - others
+        if telling & said:
+            return ""
+        self._asked_contact = name
+        self.refused += 1
+        return (
+            f"NOT SENT. The user did not say which one: this conversation is '{name}', but there are also {', '.join(similar)}. "
+            "Do not send anything now. Ask the user which of them they mean, naming them, and wait for the answer."
+        )
 
     @property
     def first_action(self) -> bool:

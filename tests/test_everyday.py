@@ -326,3 +326,56 @@ def test_memory_can_be_edited_from_the_page(tmp_path: Path, monkeypatch: pytest.
     assert client.post("/api/memory", json={"text": "Uso Outlook\n\n- Fatture in Documenti\n"}).json()["notes"] == ["Uso Outlook", "Fatture in Documenti"]
     assert client.get("/api/memory").json()["notes"][0] == "Uso Outlook"
     assert client.post("/api/open-folder", json={"what": "C:/Windows"}).status_code == 422
+
+
+# ------------------------------------------------------------------ the right person, and knowing when to stop
+
+
+def test_message_waits_when_the_name_fits_two_people(monkeypatch: pytest.MonkeyPatch) -> None:
+    bridge = LiveBridgeSession(websocket=None, settings=AppSettings(gemini_api_key="dummy-key-123456", safety_mode="auto"))  # type: ignore[arg-type]
+    monkeypatch.setattr(win32, "is_session_locked", lambda: False)
+    monkeypatch.setattr(desktop, "grab_screen", lambda: None)
+    monkeypatch.setattr(desktop, "capture_live_jpeg_bytes", lambda: None)
+    browser_dom._page.update(url="https://web.whatsapp.com/", title="WhatsApp")
+    sent: list[str] = []
+
+    async def click(target: str, **_k: Any) -> dict[str, Any]:
+        others = {"Mario Rossi": ["Mario Rossini"], "Mario Rossini": ["Mario Rossi"], "Lucia": []}[target]
+        return {"status": "ok", "entry": target, "similar_entries": others}
+
+    async def fill(target: str, value: str, *_a: Any, **_k: Any) -> dict[str, Any]:
+        sent.append(value)
+        return {"status": "ok", "matched": True}
+
+    async def report(*_a: Any) -> None: ...
+
+    monkeypatch.setattr(browser_dom, "dom_click", click)
+    monkeypatch.setattr(browser_dom, "dom_fill", fill)
+
+    def write_to(name: str) -> dict[str, Any]:
+        asyncio.run(bridge._run_tool(None, "c", "dom_click", {"target": name}, report))
+        args = {"target": "Scrivi un messaggio", "value": f"a {name}", "press_enter": True}
+        return asyncio.run(bridge._run_tool(None, "f", "dom_fill", args, report))[1]
+
+    bridge.tracker.user_said("Scrivi a Mario che arrivo tardi")
+    assert write_to("Mario Rossi")["status"] == "ask_the_user" and sent == []
+    bridge.tracker.assistant_said("Rossi o Rossini?")
+    bridge.tracker.user_said("A Rossini")
+    assert write_to("Mario Rossini")["status"] == "ok"
+    bridge.tracker.turn_ended()
+    bridge.tracker.user_said("Scrivi a Lucia ciao")
+    assert write_to("Lucia")["status"] == "ok" and sent == ["a Mario Rossini", "a Lucia"]
+
+
+def test_tool_that_keeps_failing_is_not_insisted_upon() -> None:
+    from backend.verification import MAX_FAILURES, TaskTracker
+
+    tracker = TaskTracker()
+    tracker.user_said("A che ora apre il museo?")
+    for i in range(MAX_FAILURES):
+        assert tracker.refusal("web_search", {"query": str(i)}, acts=False) == ""
+        tracker.outcome("web_search", True)
+    assert "failed" in tracker.refusal("web_search", {"query": "altra"}, acts=False)
+    tracker.turn_ended()
+    tracker.user_said("Riprova")
+    assert tracker.refusal("web_search", {"query": "altra"}, acts=False) == ""

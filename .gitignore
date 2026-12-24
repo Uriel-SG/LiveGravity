@@ -11,7 +11,6 @@ anchors/
 demo_erp/dati/
 memory.md
 reminders.json
-voices/
 build/
 dist/
 *.egg-info/

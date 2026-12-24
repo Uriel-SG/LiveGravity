@@ -94,6 +94,7 @@ async def web_search(query: str, api_key: str, model: str, language: str = "en",
     answer = await asyncio.to_thread(_ask_gemini, clean, api_key, model, language)
     if answer:
         return answer
+    blocked = False
     for i, address in enumerate((f"https://www.google.com/search?q={quote(clean)}&hl={language}", f"https://www.bing.com/search?q={quote(clean)}&setlang={language}")):
         page = await browser_dom.dom_navigate(address, port, same_tab=i > 0)
         if page.get("status") != "ok":
@@ -108,6 +109,14 @@ async def web_search(query: str, api_key: str, model: str, language: str = "en",
                 "note": "These are the search results. If they already contain the answer, give it and name the site. Otherwise open the most "
                 f"reliable one with dom_click(its title) and read it with dom_read_page. {_DATA_NOTE}",
             }
+        if len(text) > 100:  # the page opened but asks for a check that only a person can pass
+            blocked = True
+    if blocked:
+        return {
+            "status": "error",
+            "error": "The search engines ask for a check that only the user can pass in the browser. Do not try again: tell the user, and "
+            "answer from what you know only if you say that it was not verified.",
+        }
     shown = await asyncio.to_thread(desktop.browser_navigate, f"https://www.google.com/search?q={quote(clean)}&hl={language}")
     await asyncio.sleep(1.0)
     lines = (await asyncio.to_thread(desktop.desktop_read_screen)).get("lines") or []
@@ -128,7 +137,10 @@ def _addresses(text: str) -> list[str]:
     for part in raw:
         found = _MAIL_RE.search(part)
         if not found:
-            raise ValueError(f"'{part}' is not a mail address. Ask the user, or look it up in their contacts or old mails: never invent one.")
+            raise ValueError(
+                f"'{part}' is not a mail address. If their mailbox is open, search that name in it ONCE; if the address is not there, ask the "
+                "user for it straight away. Never invent one."
+            )
         out.append(found.group(0))
     return out
 

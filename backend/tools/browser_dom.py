@@ -54,10 +54,12 @@ def _remember(result: dict[str, Any]) -> dict[str, Any]:
     docs = result.pop("docs", None)
     doc = result.pop("doc", None)
     if isinstance(result.get("elements"), list):
-        _LABELS.clear()
-        _CAPTIONS.clear()
-        _DOCS.clear()
-        _DOCS.update({str(k): str(v) for k, v in (docs or {"0": doc}).items() if v})
+        now = {str(k): str(v) for k, v in (docs or {"0": doc}).items() if v}
+        if now != _DOCS:  # another page: the old numbers mean nothing. On the same one they stay valid, listed or not
+            _LABELS.clear()
+            _CAPTIONS.clear()
+            _DOCS.clear()
+            _DOCS.update(now)
     for el in [*(result.get("elements") or []), *(result.get("candidates") or [])]:
         _LABELS[str(el["id"])] = " ".join(str(el.get(k) or "") for k in ("label", "type")).strip()
         _CAPTIONS[str(el["id"])] = (str(el.get("label") or ""), str(el.get("context") or ""))
