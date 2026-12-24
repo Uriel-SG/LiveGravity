@@ -142,8 +142,9 @@ def file_dialog(folder: str, name: str = "", overwrite: bool = False) -> dict[st
         if field is None or not ax.put(field, "AXValue", file_name) or str(ax.get(field, "AXValue") or "") != file_name:
             return {"status": "error", "error": "The name field did not accept the name."}
     confirm = _button(panel, "OKButton") or ax.get(panel, "AXDefaultButton")
-    if confirm is None or ax.get(confirm, "AXEnabled") is False or not ax.act(confirm):
+    if confirm is None or ax.get(confirm, "AXEnabled") is False:
         return {"status": "error", "error": "The confirmation button cannot be pressed: this kind of file may not be accepted."}
+    ax.act(confirm)  # its answer says little: when a question appears it is an error, although the button was pressed
 
     confirmed = False
     until = time.monotonic() + 12

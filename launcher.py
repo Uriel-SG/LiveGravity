@@ -80,6 +80,7 @@ def _open_window(port: int, profile: Path) -> subprocess.Popen[bytes] | None:
         f"--app={url}", f"--user-data-dir={profile}", "--window-size=1360,860", "--no-first-run", "--no-default-browser-check",
         "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+        *(["--disable-features=Translate"] if IS_MAC else []),  # it would offer to translate our page
     ]  # fmt: skip
     return subprocess.Popen([exe, *options])
 
@@ -202,8 +203,11 @@ def main() -> None:
     from backend import updates
 
     if IS_MAC:
+        from AppKit import NSApplication
+
         from backend.tools.mac import ax, capture
 
+        NSApplication.sharedApplication().setActivationPolicy_(1)  # no icon of its own in the Dock
         for permission in (ax, capture):
             if not permission.allowed():
                 permission.ask()  # macOS asks only once; from then on the page tells what is missing

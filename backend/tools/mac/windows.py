@@ -160,8 +160,12 @@ def _minimized(shown: set[int]) -> list[dict[str, Any]]:
 def app_windows() -> list[dict[str, Any]]:
     front = foreground_hwnd()
     out: list[dict[str, Any]] = []
-    for info in listing():
+    shown = listing()
+    named = {w["kCGWindowOwnerPID"] for w in shown if _is_ordinary(w) and w.get("kCGWindowName")}
+    for info in shown:
         rect = rect_of(info)
+        if not info.get("kCGWindowName") and info["kCGWindowOwnerPID"] in named:
+            continue  # a sheet or a shadow of a window already in the list
         if not _is_ordinary(info) or rect[2] - rect[0] <= 40 or rect[3] - rect[1] <= 40:
             continue
         number, owner = int(info["kCGWindowNumber"]), str(info.get("kCGWindowOwnerName") or "")

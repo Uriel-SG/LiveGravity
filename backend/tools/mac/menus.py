@@ -11,6 +11,7 @@ from backend.tools.mac import ax
 from backend.tools.uia import norm_text
 
 MAX_LISTED = 60
+_SERVICES = {"services", "servizi", "dienste", "servicios", "servicos"}  # dozens of commands of other programs
 _READ = ["AXRole", "AXTitle", "AXEnabled", "AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXMenuItemMarkChar"]
 
 
@@ -37,6 +38,8 @@ def commands(pid: int) -> list[dict[str, Any]]:
             title = str(got.get("AXTitle") or "")
             if not title:
                 continue  # a separator
+            if len(path) == 1 and norm_text(title) in _SERVICES:
+                continue
             inside = ax.children(item)
             if inside:
                 for part in inside:

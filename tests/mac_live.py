@@ -191,11 +191,12 @@ def _() -> Any:
 
 @step("numbered snapshot and click")
 def _() -> Any:
-    shot = som.desktop_som_snapshot()
-    mark = next(e for e in shot["elements"] if e["name"] == "All Clear" or e["name"] == "Clear" or e["name"] == "Delete")
+    shot, jpeg = som.desktop_som_snapshot()
+    (OUT / "marks.jpg").write_bytes(jpeg or b"")
+    mark = next(e for e in shot["marks"] if e["name"] in {"All Clear", "Clear", "Delete"})
     done = som.desktop_click_mark(mark["id"])
     assert done["status"] == "ok", done
-    return shot["count"] if "count" in shot else len(shot["elements"]), done["status"]
+    return shot["count"], shot["marks"][:3], done["status"]
 
 
 @step("text recognition")
@@ -353,16 +354,12 @@ def _() -> Any:
     front = win32.foreground_hwnd()
     banner, answers = ApprovalBanner(("--capturable",)), []
     assert banner.start()
-    time.sleep(1.5)
     preview = desktop.capture_target_preview_b64(300, 300)
     asked = {"language": "it", "window": "TextEdit", "image": preview, "danger": True, "seconds": 30}
     assert banner.ask("a1", "Eliminare «Rossi Srl» dal documento", answers.append, **asked)
-    time.sleep(0.3)
-    shown = next((w for w in windows.listing() if w["kCGWindowLayer"] == 25 and w["kCGWindowBounds"]["Width"] == 560), None)
-    assert shown, [(w["kCGWindowOwnerName"], w["kCGWindowLayer"]) for w in windows.listing()]
+    shown = wait(lambda: next((w for w in windows.listing() if w["kCGWindowLayer"] == 25 and w["kCGWindowBounds"]["Width"] == 560), None), 20)
     box = shown["kCGWindowBounds"]
     yes = (int(box["X"]) + 18 + 150 + 16 + 40, int(box["Y"] + box["Height"]) - 34)
-    capture.grab().save(OUT / "banner_early.png")
     pointer.click(*yes)
     time.sleep(0.2)
     assert not answers, "a click in the first moments counted"
@@ -383,9 +380,9 @@ def _() -> Any:
 def _() -> Any:
     banner = ApprovalBanner()
     banner.start()
-    time.sleep(1.2)
     banner.ask("b1", "ZZQQ non deve comparire", lambda _a: None, language="it")
-    time.sleep(1)
+    wait(lambda: any(w["kCGWindowLayer"] == 25 and w["kCGWindowBounds"]["Width"] == 560 for w in windows.listing()), 20)
+    time.sleep(0.5)
     lines = " ".join(w["text"] for w in pixels.read_words(__import__("numpy").asarray(capture.grab()), 1.0))
     banner.stop()
     return "hidden" if "ZZQQ" not in lines else "VISIBLE in screenshots: macOS ignored the request"

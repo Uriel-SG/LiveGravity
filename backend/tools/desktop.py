@@ -788,7 +788,9 @@ def desktop_scroll(
         target = win32.target_hwnd()
         rect = uia.clip_rect(win32.window_rect(target) or (0, 0, 0, 0), _screen_rect())
         cursor = pyautogui.position()
-        if rect and not win32.is_same_app_surface(win32.root_hwnd_at(int(cursor[0]), int(cursor[1])), target):
+        # On a Mac the menu bar belongs to the program in front, but there the wheel does nothing
+        outside = win32.IS_MAC and rect and not (rect[0] <= cursor[0] < rect[2] and rect[1] <= cursor[1] < rect[3])
+        if rect and (outside or not win32.is_same_app_surface(win32.root_hwnd_at(int(cursor[0]), int(cursor[1])), target)):
             moved_to = {"x": (rect[0] + rect[2]) // 2, "y": (rect[1] + rect[3]) // 2}
     if moved_to:
         pyautogui.moveTo(moved_to["x"], moved_to["y"])
