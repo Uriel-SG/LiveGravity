@@ -23,7 +23,7 @@ Status: DONE, da validare dall'utente su account veri | Updated: 2026-12-24
 - Quote gratuite di Gemini: si azzerano a mezzanotte del Pacifico, le 9:00 in Italia.
 - **Prove**: mai la porta 8765 e mai `webbrowser.open`: il Chrome dell'utente si collega con la sua estensione e riceve i comandi della prova.
 
-- **Vocali (`voice_message`)**: Telegram Desktop vuole il pulsante premuto (rilasciare invia, rilasciare altrove annulla), WhatsApp e le chat web un clic e poi Invia. `tools/recording.py` lo capisce confrontando la barra prima e dopo. Durante la registrazione il microfono non arriva a Gemini; la pagina manda `speaking` perché l'audio arriva prima di essere riprodotto.
+- **Vocali (`voice_message`)**: Telegram Desktop vuole il pulsante premuto (rilasciare invia, rilasciare altrove annulla), WhatsApp e le chat web un clic e poi Invia. `tools/recording.py` lo capisce confrontando la barra prima e dopo. Durante la registrazione il microfono non arriva a Gemini; la pagina cede il microfono (`microphone` / `microphone_free`), altrimenti Windows dà a Telegram un audio quasi muto (visto sul PC dell'utente il 24/12), e lo riaccende solo se era acceso; la fine del parlato si misura con `IAudioMeterInformation`; la trascrizione viene confrontata con `text` e una registrazione con parole diverse si butta. La pagina manda `speaking` perché l'audio arriva prima di essere riprodotto.
 
 ## Aperti
 - Account veri: Gmail, Outlook, WhatsApp, Telegram, Teams, Notion mai provati, solo pagine finte con gli stessi editor.

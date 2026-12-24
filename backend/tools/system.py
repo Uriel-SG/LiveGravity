@@ -13,7 +13,7 @@ import re
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -122,7 +122,7 @@ def start_app(app_id: str) -> None:
 # ------------------------------------------------------------------ sound
 
 
-def _endpoint_volume(comtypes: Any) -> Any:
+def _endpoint(comtypes: Any, meter: bool = False, role: int = 1) -> Any:
     from ctypes import HRESULT, POINTER, c_float, c_int, c_uint32, c_void_p
 
     from comtypes import COMMETHOD, GUID, IUnknown
@@ -161,14 +161,19 @@ def _endpoint_volume(comtypes: Any) -> Any:
             COMMETHOD([], HRESULT, "GetDefaultAudioEndpoint", (["in"], c_uint32, "f"), (["in"], c_uint32, "r"), (["out"], POINTER(POINTER(IMMDevice)), "d")),
         ]
 
+    class IAudioMeterInformation(IUnknown):
+        _iid_ = GUID("{C02216F6-8C67-4B5B-9D00-D008E73E0064}")
+        _methods_ = [COMMETHOD([], HRESULT, "GetPeakValue", (["out"], POINTER(c_float), "peak"))]
+
+    wanted = IAudioMeterInformation if meter else IAudioEndpointVolume
     enumerator = comtypes.CoCreateInstance(GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"), IMMDeviceEnumerator, 23)
-    device = enumerator.GetDefaultAudioEndpoint(0, 1)
-    return device.Activate(IAudioEndpointVolume._iid_, 23, None).QueryInterface(IAudioEndpointVolume)
+    device = enumerator.GetDefaultAudioEndpoint(1 if meter else 0, role)
+    return device.Activate(wanted._iid_, 23, None).QueryInterface(wanted)
 
 
 def _volume(action: str, value: int | None) -> dict[str, Any]:
     with com() as comtypes:
-        speaker = _endpoint_volume(comtypes)
+        speaker = _endpoint(comtypes)
         now = round(speaker.GetMasterVolumeLevelScalar() * 100)
         wanted_level, wanted_mute = now, bool(speaker.GetMute())
         if action == "volume":
@@ -189,6 +194,47 @@ def _volume(action: str, value: int | None) -> dict[str, Any]:
     if level < 10 or muted:
         result["note"] = "Your own voice comes from the same speakers: the user may not hear you."
     return result
+
+
+def unmute() -> None:
+    """A voice message is said through the speakers: muted, or almost, it would be empty."""
+    try:
+        now = _volume("volume", None)
+        if now["muted"] or now["volume"] < 20:
+            _volume("volume", max(40, now["volume"]))
+    except Exception:
+        pass  # no speakers: the recording itself will tell
+
+
+class MicrophoneMeter(threading.Thread):
+    """How loud the microphone is, as Windows measures it for the program that is recording. No audio is received here."""
+
+    EVERY = 0.05
+
+    def __init__(self, tell: Callable[[float, float], None]) -> None:
+        super().__init__(daemon=True, name="microphone-meter")
+        self._tell, self._over = tell, threading.Event()
+
+    def stop(self) -> None:
+        self._over.set()
+
+    def run(self) -> None:
+        try:
+            with com() as comtypes:
+                meters = []
+                for role in (0, 2):  # the usual microphone and the one for calls
+                    try:
+                        meters.append(_endpoint(comtypes, meter=True, role=role))
+                    except Exception:
+                        continue
+                before = time.monotonic()
+                while not self._over.wait(self.EVERY):
+                    now = time.monotonic()
+                    self._tell(max((m.GetPeakValue() for m in meters), default=0.0), now - before)
+                    before = now
+                meters.clear()  # released while COM is still initialised
+        except Exception as exc:
+            print(f"Microphone level not available: {type(exc).__name__}")
 
 
 # ------------------------------------------------------------------ screen, media, settings

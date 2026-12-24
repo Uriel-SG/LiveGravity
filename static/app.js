@@ -107,6 +107,7 @@
       stop_screen: "Stop Screen",
       send_frame: "Send Frame",
       mic_on: "Mic ON",
+      mic_lent: "Mic paused",
       mic_off: "Mic OFF",
       mic_level: "Microphone level",
       grid_on: "Grid 0-1000 ON",
@@ -273,6 +274,7 @@
       stop_screen: "Stop Schermo",
       send_frame: "Invia Frame",
       mic_on: "Mic ON",
+      mic_lent: "Mic in pausa",
       mic_off: "Mic OFF",
       mic_level: "Livello microfono",
       grid_on: "Griglia 0-1000 ON",
@@ -365,6 +367,7 @@
     micSource: null,
     micNode: null,
     micEnabled: false,
+    micLent: false,
     playCtx: null,
     nextPlayTime: 0,
     speaking: false,
@@ -1214,6 +1217,21 @@
     }
   }
 
+  // A chat program is about to record a voice message: with our microphone on it would record almost nothing.
+  function lendMic() {
+    state.micLent = state.micLent || state.micEnabled;
+    if (state.micEnabled) stopMic();
+    if (state.micLent) el.micBtn.textContent = t("mic_lent");
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify({ type: "microphone_free" }));
+  }
+
+  function giveMicBack() {
+    const wasOn = state.micLent;
+    state.micLent = false;
+    if (wasOn && !state.micEnabled && state.wsStatus === "live") toggleMic();
+    else if (!state.micEnabled) el.micBtn.textContent = t("mic_off");
+  }
+
   function stopMic() {
     state.micEnabled = false;
     el.micBtn.textContent = t("mic_off");
@@ -1311,6 +1329,10 @@
           showToast(t("toast_emergency", { n: 1 }), "error");
           disconnectLive();
           break;
+        case "microphone":
+          if (msg.on) giveMicBack();
+          else lendMic();
+          break;
         case "warning":
           appendTranscript("sys", msg.message || "");
           break;
@@ -1394,6 +1416,7 @@
   function endSessionCleanly() {
     disconnectLive();
     stopScreenShare();
+    state.micLent = false;
     stopMic();
     state.approvalQueue = [];
     renderApprovalBanner();

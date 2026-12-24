@@ -21,7 +21,7 @@ _IT = {
     "shell": "Eseguire il comando: {}", "agent": "Affidare ad Antigravity: {}", "open": "Aprire «{}»",
     "close": "Chiudere la finestra «{}»", "focus": "Passare alla finestra «{}»", "save": "Salvare il documento",
     "delete": "Eliminare «{}» dal documento", "word": "Modificare il documento", "skill": "Memorizzare la procedura «{}»",
-    "move": "Spostare il mouse", "voice": "Registrare e inviare un messaggio vocale", "drag": "Trascinare un elemento", "scroll": "Scorrere la finestra",
+    "move": "Spostare il mouse", "unlearn": "Dimenticare la procedura «{}»", "voice": "Registrare e inviare un messaggio vocale: «{}»", "drag": "Trascinare un elemento", "scroll": "Scorrere la finestra",
     "send": "Inviare «{}»", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: diapositiva {}", "replace": "Sostituire il file «{}»",
     "meet": "Avviare subito una videochiamata", "draft": "Aprire una bozza: {}", "arrange": "Disporre la finestra «{}»",
     "system": "Impostazioni di Windows: {}", "remember": "Ricordare: {}", "forget": "Dimenticare: {}",
@@ -34,7 +34,7 @@ _EN = {
     "shell": "Run the command: {}", "agent": "Hand over to Antigravity: {}", "open": "Open “{}”",
     "close": "Close the window “{}”", "focus": "Switch to the window “{}”", "save": "Save the document",
     "delete": "Delete “{}” from the document", "word": "Edit the document", "skill": "Remember the procedure “{}”",
-    "move": "Move the mouse", "voice": "Record and send a voice message", "drag": "Drag an element", "scroll": "Scroll the window",
+    "move": "Move the mouse", "unlearn": "Forget the procedure “{}”", "voice": "Record and send a voice message: “{}”", "drag": "Drag an element", "scroll": "Scroll the window",
     "send": "Send “{}”", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: slide {}", "replace": "Replace the file “{}”",
     "meet": "Start a video call now", "draft": "Open a draft: {}", "arrange": "Arrange the window “{}”",
     "system": "Windows settings: {}", "remember": "Remember: {}", "forget": "Forget: {}",
@@ -45,7 +45,7 @@ _SIMPLE = {
     "desktop_open_app_or_url": ("open", "target"), "browser_navigate": ("open", "url"), "dom_navigate": ("open", "url"),
     "window_arrange": ("arrange", "title"), "system_control": ("system", "action"),
     "desktop_close_window": ("close", "title_query"), "desktop_focus_window": ("focus", "title_query"),
-    "word_format": ("word", ""), "desktop_move": ("move", ""), "desktop_drag": ("drag", ""), "voice_message": ("voice", ""), "desktop_scroll": ("scroll", ""),
+    "word_format": ("word", ""), "desktop_move": ("move", ""), "desktop_drag": ("drag", ""), "voice_message": ("voice", "text"), "skill_delete": ("unlearn", "name"), "desktop_scroll": ("scroll", ""),
 }  # fmt: skip
 
 
@@ -124,6 +124,8 @@ def describe(name: str, args: dict[str, Any], resolved: dict[str, Any] | None, l
         text = w["meet"] if args.get("kind") == "meet_now" else w["draft"].format(args.get("subject") or args.get("to") or args.get("kind", ""))
     elif name == "memory_update":
         text = w["forget" if args.get("action") == "forget" else "remember"].format(args.get("note", ""))
+    elif name == "voice_message" and not args.get("text"):
+        text = w["voice"].split(":")[0]
     elif name in _SIMPLE:
         key, arg = _SIMPLE[name]
         text = w[key].format(args.get(arg, ""))

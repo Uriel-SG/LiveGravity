@@ -804,7 +804,10 @@ def _match_windows(query: str) -> list[dict[str, Any]]:
             rank = 2
         ranked.append((rank, win))
     ranked.sort(key=lambda item: item[0])
-    return [win for _, win in ranked]
+    if ranked or len(needle) < 3:
+        return [win for _, win in ranked]
+    # Chat programs put the name of the open chat in the title: "Telegram" is only the name of the program
+    return [w for w in win32.app_windows() if norm_text(win32.process_name(w["hwnd"]).removesuffix(".exe")) == needle]
 
 
 def _open_titles() -> list[str]:

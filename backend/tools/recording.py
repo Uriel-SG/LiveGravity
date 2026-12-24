@@ -90,18 +90,29 @@ def start(px: int, py: int, hwnd: int = 0) -> dict[str, Any]:
         time.sleep(0.7)
         if _changed(before, _bar(cx, cy)):
             down = False  # left to the caller on purpose
-            return {"status": "ok", "how": "hold", "x_px": cx, "y_px": cy, "hwnd": hwnd}
+            return {"status": "ok", "how": "hold", "x_px": cx, "y_px": cy, "hwnd": hwnd, "idle": before}
     finally:
         if down:
             _left_button(_UP)
     time.sleep(0.8)
     if _changed(before, _bar(cx, cy)):
-        return {"status": "ok", "how": "click", "x_px": cx, "y_px": cy, "hwnd": hwnd}
+        return {"status": "ok", "how": "click", "x_px": cx, "y_px": cy, "hwnd": hwnd, "idle": before}
     return {
         "status": "error",
         "error": "The microphone was pressed but no recording started. Look at the screen: the program may be asking for permission to use the "
         "microphone (only the user may grant it), or that was not the right button.",
     }
+
+
+def is_over(recording: dict[str, Any], seconds: float = 3.0) -> bool:
+    """The bar looks as it did before recording: in a chat that is what sending leaves behind."""
+    idle = recording.get("idle")
+    deadline = time.monotonic() + seconds
+    while idle is not None and time.monotonic() < deadline:
+        if not _changed(idle, _bar(recording["x_px"], recording["y_px"])):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def end(recording: dict[str, Any], send: bool, send_at: dict[str, Any] | None = None) -> bool:

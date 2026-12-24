@@ -79,7 +79,7 @@ From version 2.2 on, the extension updates itself when LiveGravity does; before 
 | :--- | :--- |
 | **Mail** (Gmail, Outlook) | Searches, reads, answers keeping signature and quoted text. New mails open as drafts through the service's own address, so recipient, subject and text arrive exact |
 | **Chat** (WhatsApp, Telegram, Teams) | On the web or in the installed app. Checks that the message really appeared in the conversation. When a name fits two people it asks, in every safety mode |
-| **Voice messages** (Telegram, WhatsApp, Signal) | "Send Anna a voice message saying I arrive at ten": LiveGravity presses the microphone, says it with its own voice and sends. Or it records you, and sends when you pause. Its voice goes from the speakers to the PC's microphone, so it does not work with headphones |
+| **Voice messages** (Telegram, WhatsApp, Signal) | "Send Anna a voice message saying I arrive at ten": LiveGravity presses the microphone, says it with its own voice and sends. Or it records you, and sends when you pause. It lends the microphone to the chat program meanwhile, and throws the recording away if the words are not the right ones. Its voice goes from the speakers to the PC's microphone, so it does not work with headphones |
 | **Meetings** (Google Calendar and Meet, Outlook, Teams) | Day, time and guests are filled in exactly; the date is said aloud with its weekday; dates in the past are refused |
 | **Web** | Searches and reads pages for you, naming the sites. The page you are working on is never replaced: other sites open in a new tab |
 | **Excel** | Reads and writes cells, formulas, rows, formats, sorting, charts, sheets; exports to PDF. Has its own undo, because Excel forgets `Ctrl+Z` when a program changes a cell |
@@ -381,7 +381,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | Visual anchors | `anchor_list`, `anchor_save`, `anchor_click` |
 | System | `system_control`, `window_arrange`, `pc_check`, `shell_run` |
 | Memory | `memory_update`, `reminder` |
-| Skills | `skill_list`, `skill_read`, `skill_save` |
+| Skills | `skill_list`, `skill_read`, `skill_save`, `skill_delete` |
 | Antigravity | `antigravity_run_task`, `antigravity_status`, `antigravity_cancel_task` |
 
 ## Privacy and security
