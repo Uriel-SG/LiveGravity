@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,10 +28,15 @@ OUT = Path("out")
 OUT.mkdir(exist_ok=True)
 DESK = Path.home() / "Desktop"
 results: list[tuple[str, bool]] = []
+# "[only web page, banner]" in the message of a commit runs just the steps containing those words
+_only = re.search(r"\[only (.+?)\]", os.environ.get("LIVE_ONLY", ""))
+ONLY = [w.strip() for w in _only.group(1).split(",")] if _only else []
 
 
 def step(name: str) -> Callable[[Callable[[], Any]], None]:
     def run(check: Callable[[], Any]) -> None:
+        if ONLY and not any(w in name for w in ONLY):
+            return
         started = time.perf_counter()
         try:
             said, ok = check(), True
@@ -471,6 +477,29 @@ def _() -> Any:
         return page.get("title"), listed["elements"][:2], clicked["status"]
 
     return asyncio.run(visit())
+
+
+@step("web page answers to Accessibility")
+def _() -> Any:
+    desktop.desktop_focus_window("Example Domain")
+    hwnd = win32.target_hwnd()
+    pid = win32.window_pid(hwnd)
+    app, window = ax.application(pid), ax.window_element(pid, hwnd)
+    said = [ax.AXUIElementSetAttributeValue(app, name, True) for name in ("AXManualAccessibility", "AXEnhancedUserInterface")]
+    began, page = time.monotonic(), None
+    while page is None and time.monotonic() - began < 20:
+        page = ax.first(window, "AXWebArea", 1500)
+        time.sleep(0.1)
+    took = round(time.monotonic() - began, 1)
+    roles: dict[str, int] = {}
+    queue = [window]
+    while queue and sum(roles.values()) < 1500:
+        element = queue.pop(0)
+        role = str(ax.get(element, "AXRole"))
+        roles[role] = roles.get(role, 0) + 1
+        queue += ax.children(element)
+    assert page is not None, (win32.process_name(hwnd), win32.window_title(hwnd), said, roles)
+    return said, took, len(ax.children(page)), roles
 
 
 @step("web page read without the bridge")

@@ -160,7 +160,8 @@ def ask_for_content(pid: int, is_browser: bool) -> bool:
         app = application(pid)
         yes = put(app, "AXManualAccessibility", True)
         if is_browser:
-            yes = put(app, "AXEnhancedUserInterface", True) or yes
+            put(app, "AXEnhancedUserInterface", True)
+            yes = True  # whatever it answers
         _asked[pid] = time.monotonic() if yes else 0.0
     return _asked[pid] > 0
 

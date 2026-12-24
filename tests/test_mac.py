@@ -8,6 +8,7 @@ import pytest
 
 from backend.live_bridge import LiveBridgeSession, _is_commit_hotkey, build_tool_declarations
 from backend.prompts import SYSTEM_INSTRUCTIONS
+from backend.tools import desktop
 from backend.tools.mac import wording
 
 
@@ -50,3 +51,23 @@ def test_menu_commands_that_cannot_be_taken_back_ask_first(args: dict[str, str],
     session.safety_mode = "smart"
     assert session.requires_approval("app_menu", args) is asks
     assert session._is_destructive("app_menu", args, None) is ("Elimina" in args.get("command", ""))
+
+
+def test_what_the_user_copies_right_after_a_paste_is_not_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    board = {"text": "the user's"}
+    monkeypatch.setattr(desktop.pyperclip, "paste", lambda: board["text"])
+    monkeypatch.setattr(desktop.pyperclip, "copy", lambda text: board.update(text=text))
+    guard = desktop._ClipboardGuard()
+    guard.put("first")
+    guard.schedule_restore()
+    guard.put("second")  # two pastes in a row: the user's own content is still the one from before
+    guard.schedule_restore()
+    guard._restore(guard._generation)
+    assert board["text"] == "the user's"
+    guard.put("third")
+    guard.schedule_restore()
+    board["text"] = "copied in the meantime"
+    guard.put("fourth")
+    guard.schedule_restore()
+    guard._restore(guard._generation)
+    assert board["text"] == "copied in the meantime"

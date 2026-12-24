@@ -630,6 +630,12 @@ class _ClipboardGuard:
             if self._timer is not None:
                 self._timer.cancel()
                 self._timer = None
+                try:
+                    now = pyperclip.paste()
+                    if now != self._ours:  # the user copied something since our last paste: that is what to give back
+                        self._original = now
+                except Exception:
+                    pass
             else:
                 try:
                     self._original = pyperclip.paste()

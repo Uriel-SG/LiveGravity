@@ -26,6 +26,8 @@ jobs:
         run: python -m pytest -q tests
       - name: Real programs
         if: always()
+        env:
+          LIVE_ONLY: ${{ github.event.head_commit.message }}
         run: python tests/mac_live.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -34,6 +36,7 @@ jobs:
           path: out
 
   app:
+    if: ${{ !contains(github.event.head_commit.message, '[only') }}
     strategy:
       fail-fast: false
       matrix:
