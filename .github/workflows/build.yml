@@ -1,0 +1,39 @@
+# Tests the program and builds the Windows installer. A tag such as v4.1.0 also prepares a draft release with it.
+name: Build installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r requirements.txt cx_Freeze==8.8.0
+      - run: python -m pytest -q
+      - run: python installer/build_msi.py bdist_msi
+      - name: Fingerprint
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem dist/*.msi
+          "$((Get-FileHash $msi -Algorithm SHA256).Hash.ToLower())  $($msi.Name)" | Tee-Object "$msi.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --title "LiveGravity ${GITHUB_REF_NAME#v}" --generate-notes

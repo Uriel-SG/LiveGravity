@@ -1038,3 +1038,54 @@ body {
   overflow-y: auto;
   min-height: 0;
 }
+
+/* First start */
+.welcome-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.welcome-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.welcome-steps .btn,
+.welcome-steps .input {
+  margin-top: 6px;
+}
+
+.welcome-steps a.btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.welcome-steps label {
+  display: block;
+}
+
+.welcome-error {
+  color: var(--danger);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.welcome-steps .input {
+  width: 100%;
+}
+
+.welcome-error {
+  display: block;
+  margin-top: 6px;
+}

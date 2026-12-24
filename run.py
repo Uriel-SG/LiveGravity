@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uvicorn
 
+from backend import __version__
 from backend.config import load_settings
 
 # A connection reset by the browser is never counted as closed by asyncio on Windows (Python 3.12+): without a limit
@@ -13,7 +14,7 @@ def main() -> None:
     settings = load_settings()
     url = f"http://{settings.host}:{settings.port}"
     print("=" * 56)
-    print("  LIVEGRAVITY // Gemini Live + Antigravity")
+    print(f"  LIVEGRAVITY {__version__} // Gemini Live + Antigravity")
     print(f"  Console: {url}")
     print(f"  Model:   {settings.gemini_live_model} ({settings.gemini_voice})")
     print(f"  Safety:  {settings.safety_mode.upper()}")

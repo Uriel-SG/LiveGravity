@@ -186,6 +186,48 @@
     </main>
   </div>
 
+  <!-- First start: from nothing to a working assistant with the key alone -->
+  <div id="welcomeModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <span id="welcomeTitle" data-i18n="welcome_title">Welcome to LiveGravity</span>
+        <button id="welcomeSkipBtn" class="btn btn-xs" type="button" data-i18n="welcome_skip">Later</button>
+      </div>
+      <form id="welcomeForm">
+        <div class="modal-body">
+          <p class="welcome-lead" data-i18n="welcome_lead"></p>
+          <ol class="welcome-steps">
+            <li>
+              <span data-i18n="welcome_step1"></span>
+              <a id="welcomeKeyLink" class="btn btn-accent" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" data-i18n="welcome_open"></a>
+            </li>
+            <li data-i18n-html="welcome_step2"></li>
+            <li>
+              <label for="welcomeKey" data-i18n="welcome_step3"></label>
+              <input id="welcomeKey" class="input mono" type="password" autocomplete="off" spellcheck="false" />
+              <span id="welcomeError" class="field-hint welcome-error" role="alert"></span>
+            </li>
+          </ol>
+          <p class="field-hint" data-i18n="welcome_privacy"></p>
+        </div>
+        <div class="modal-footer">
+          <button id="welcomeSaveBtn" class="btn btn-primary" type="submit" data-i18n="welcome_save">Check and continue</button>
+        </div>
+      </form>
+      <div id="welcomeDone" class="modal-body" hidden>
+        <p class="welcome-lead" data-i18n="welcome_ok"></p>
+        <ol class="welcome-steps">
+          <li data-i18n-html="welcome_use"></li>
+          <li>
+            <span data-i18n-html="welcome_ext"></span>
+            <button id="welcomeExtBtn" class="btn btn-xs" type="button" data-i18n="welcome_ext_btn"></button>
+          </li>
+        </ol>
+        <div class="modal-footer"><button id="welcomeCloseBtn" class="btn btn-primary" type="button" data-i18n="welcome_close"></button></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Custom Settings Modal -->
   <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal">

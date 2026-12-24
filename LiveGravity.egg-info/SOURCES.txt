@@ -1,0 +1,14 @@
+LICENSE
+README.md
+LiveGravity.egg-info/PKG-INFO
+LiveGravity.egg-info/SOURCES.txt
+LiveGravity.egg-info/dependency_links.txt
+LiveGravity.egg-info/top_level.txt
+tests/test_banner.py
+tests/test_bridge.py
+tests/test_demo_erp.py
+tests/test_everyday.py
+tests/test_learning.py
+tests/test_pixels.py
+tests/test_precision.py
+tests/test_verification.py

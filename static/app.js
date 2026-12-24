@@ -11,6 +11,24 @@
 
   const I18N = {
     en: {
+      welcome_title: "Welcome to LiveGravity",
+      welcome_skip: "Later",
+      welcome_lead: "Only one thing is missing: a Gemini key. It is free and takes a minute. Everything else is already set.",
+      welcome_step1: "Open Google AI Studio and sign in with your Google account.",
+      welcome_open: "Open AI Studio",
+      welcome_step2: "Press <strong>Create API key</strong>, then <strong>copy</strong> the key shown.",
+      welcome_step3: "Paste it here:",
+      welcome_privacy: "The key stays on this PC, in LiveGravity's settings file, and is sent only to Google. The free plan has daily limits: when a model runs out, another takes over by itself.",
+      welcome_save: "Check and continue",
+      welcome_checking: "Checking...",
+      welcome_err_format: "This does not look like a key: copy the whole of it, without spaces.",
+      welcome_err_refused: "Google does not accept this key. Check that you copied all of it, or create a new one.",
+      welcome_err_network: "Google cannot be reached: check the internet connection and try again.",
+      welcome_ok: "The key works. You are ready.",
+      welcome_use: "Press <strong>Start assistant</strong>, allow the microphone, and speak. For example: <em>open Notepad and write the shopping list</em>.",
+      welcome_ext: "Optional, for Gmail, WhatsApp Web and other sites: in Chrome open <strong>chrome://extensions</strong>, turn on <strong>Developer mode</strong>, press <strong>Load unpacked</strong> and choose this folder:",
+      welcome_ext_btn: "Show the folder",
+      welcome_close: "Close",
       start_all: "Start assistant",
       stop_all: "Stop",
       start_all_tip: "Connects the voice, turns on the microphone and shows your screen to the assistant, in one click",
@@ -144,6 +162,24 @@
       sys_error: "ERROR: {msg}",
     },
     it: {
+      welcome_title: "Benvenuto in LiveGravity",
+      welcome_skip: "Più tardi",
+      welcome_lead: "Manca solo una cosa: una chiave di Gemini. È gratuita e serve un minuto. Tutto il resto è già pronto.",
+      welcome_step1: "Apri Google AI Studio e accedi con il tuo account Google.",
+      welcome_open: "Apri AI Studio",
+      welcome_step2: "Premi <strong>Crea chiave API</strong> (Create API key), poi <strong>copia</strong> la chiave mostrata.",
+      welcome_step3: "Incollala qui:",
+      welcome_privacy: "La chiave resta su questo PC, nel file di impostazioni di LiveGravity, e viene inviata solo a Google. Il piano gratuito ha limiti giornalieri: quando un modello li finisce, ne subentra da solo un altro.",
+      welcome_save: "Verifica e continua",
+      welcome_checking: "Verifico...",
+      welcome_err_format: "Non sembra una chiave: copiala per intero, senza spazi.",
+      welcome_err_refused: "Google non accetta questa chiave. Controlla di averla copiata tutta, oppure creane una nuova.",
+      welcome_err_network: "Google non è raggiungibile: controlla la connessione e riprova.",
+      welcome_ok: "La chiave funziona. È tutto pronto.",
+      welcome_use: "Premi <strong>Avvia assistente</strong>, consenti il microfono e parla. Per esempio: <em>apri il blocco note e scrivi la lista della spesa</em>.",
+      welcome_ext: "Facoltativo, per Gmail, WhatsApp Web e altri siti: in Chrome apri <strong>chrome://extensions</strong>, attiva <strong>Modalità sviluppatore</strong>, premi <strong>Carica estensione non pacchettizzata</strong> e scegli questa cartella:",
+      welcome_ext_btn: "Mostra la cartella",
+      welcome_close: "Chiudi",
       start_all: "Avvia assistente",
       stop_all: "Ferma",
       start_all_tip: "Collega la voce, accende il microfono e mostra lo schermo all'assistente, con un solo clic",
@@ -312,6 +348,7 @@
     startAfterReady: false,
     speech: new window.SpeechSpeed(1),
     voiceSample: null,
+    welcomed: false,
     warnedOldExtension: false,
     skills: [],
     selectedSkillSlug: null,
@@ -340,6 +377,12 @@
     screenVideo: document.getElementById("screenVideo"),
     viewportEmpty: document.getElementById("viewportEmpty"),
     viewportHud: document.getElementById("viewportHud"),
+    welcomeModal: document.getElementById("welcomeModal"),
+    welcomeForm: document.getElementById("welcomeForm"),
+    welcomeKey: document.getElementById("welcomeKey"),
+    welcomeError: document.getElementById("welcomeError"),
+    welcomeSaveBtn: document.getElementById("welcomeSaveBtn"),
+    welcomeDone: document.getElementById("welcomeDone"),
     startAllBtn: document.getElementById("startAllBtn"),
     screenImage: document.getElementById("screenImage"),
     playVoiceBtn: document.getElementById("playVoiceBtn"),
@@ -578,6 +621,10 @@
       applyLanguage(status.language, false);
     }
 
+    if (!status.has_api_key && !state.welcomed) {
+      state.welcomed = true;
+      openWelcome();
+    }
     populateModelSuggestions(status.preset_models);
     el.cfgVoice.innerHTML = "";
     (status.preset_voices || ["Kore"]).forEach((v) => {
@@ -983,8 +1030,7 @@
       return;
     }
     if (state.config && !state.config.has_api_key) {
-      showToast(t("toast_key_needed"), "warn");
-      openSettingsModal();
+      openWelcome();
       return;
     }
     if (!state.micEnabled) await toggleMic(); // first the permission, then the conversation
@@ -1348,6 +1394,37 @@
     } catch (_) {}
   }
 
+  function openWelcome() {
+    el.welcomeForm.hidden = false;
+    el.welcomeDone.hidden = true;
+    el.welcomeError.textContent = "";
+    el.welcomeModal.classList.add("open");
+    document.getElementById("welcomeKeyLink").focus();
+  }
+
+  async function submitWelcome(ev) {
+    ev.preventDefault();
+    el.welcomeError.textContent = "";
+    el.welcomeSaveBtn.disabled = true;
+    el.welcomeSaveBtn.textContent = t("welcome_checking");
+    try {
+      const res = await apiFetch("/api/check-key", { method: "POST", body: JSON.stringify({ key: el.welcomeKey.value }) });
+      if (res.ok) {
+        el.welcomeKey.value = "";
+        el.welcomeForm.hidden = true;
+        el.welcomeDone.hidden = false;
+        await refreshStatus();
+      } else {
+        el.welcomeError.textContent = t(`welcome_err_${res.reason}`);
+      }
+    } catch (err) {
+      el.welcomeError.textContent = err.message;
+    } finally {
+      el.welcomeSaveBtn.disabled = false;
+      el.welcomeSaveBtn.textContent = t("welcome_save");
+    }
+  }
+
   function openSettingsModal() {
     state.lastFocusBeforeModal = document.activeElement;
     el.cfgApiKey.value = "";
@@ -1532,6 +1609,19 @@
 
   el.safetySelect.addEventListener("change", () => changeSafetyMode(el.safetySelect.value));
   el.startAllBtn.addEventListener("click", startAll);
+  el.welcomeForm.addEventListener("submit", submitWelcome);
+  document.addEventListener("click", (ev) => {
+    const link = ev.target.closest && ev.target.closest('a[href^="https://aistudio.google.com"]');
+    if (!link) return;
+    ev.preventDefault();
+    apiFetch("/api/open-key-page", { method: "POST" }).catch(() => window.open(link.href, "_blank", "noopener"));
+  });
+  ["welcomeSkipBtn", "welcomeCloseBtn"].forEach((id) => {
+    document.getElementById(id).addEventListener("click", () => el.welcomeModal.classList.remove("open"));
+  });
+  document.getElementById("welcomeExtBtn").addEventListener("click", () => {
+    apiFetch("/api/open-folder", { method: "POST", body: JSON.stringify({ what: "extension" }) }).catch((err) => showToast(err.message, "error"));
+  });
   el.connectBtn.addEventListener("click", connectLive);
   el.cfgSpeed.addEventListener("input", () => setSpeed(Number(el.cfgSpeed.value)));
   el.playVoiceBtn.addEventListener("click", async () => {

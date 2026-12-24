@@ -189,14 +189,30 @@ def is_browser_hwnd(hwnd: int) -> bool:
     return name in BROWSER_PROCESSES if name else is_browser_title(window_title(hwnd))
 
 
+def _session_flag() -> int:
+    """What Windows itself says of this session: 0 locked, 1 unlocked, -1 unknown."""
+    wts = ctypes.WinDLL("wtsapi32")
+    data, size = ctypes.c_void_p(), wintypes.DWORD()
+    query = wts.WTSQuerySessionInformationW
+    query.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.DWORD)]
+    if not query(None, 0xFFFFFFFF, 25, ctypes.byref(data), ctypes.byref(size)) or not data.value:  # WTSSessionInfoEx
+        return -1
+    try:
+        # Level, padding, SessionId, SessionState, SessionFlags
+        return int(ctypes.cast(data, ctypes.POINTER(ctypes.c_int32))[4]) if size.value >= 20 else -1
+    finally:
+        wts.WTSFreeMemory(data)
+
+
 def is_session_locked() -> bool:
     """On the lock screen Windows ignores every synthetic click and key press."""
     if not IS_WINDOWS:
         return False
-    fg = foreground_hwnd()
-    if fg:
-        return process_name(fg) == "lockapp.exe"
-    # The password page and the administrator prompt live on a desktop of their own, that no program can open.
+    if _session_flag() == 0:  # WTS_SESSIONSTATE_LOCK
+        return True
+    if process_name(foreground_hwnd()) == "lockapp.exe":
+        return True
+    # The administrator prompt lives on a desktop of its own, that no program can open.
     desktop = _user32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP
     if not desktop:
         return True

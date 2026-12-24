@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import webbrowser
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -12,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from google import genai
 from pydantic import BaseModel
 
-from backend import memory
+from backend import __version__, memory
 from backend.config import (
     DATA_DIR,
     DEFAULT_ENV_PATH,
@@ -42,6 +43,10 @@ class ConfigUpdateRequest(BaseModel):
     agy_workspace: str | None = None
     safety_mode: SafetyMode | None = None
     speech_speed: float | None = None
+
+
+class KeyRequest(BaseModel):
+    key: str
 
 
 class MemoryRequest(BaseModel):
@@ -79,6 +84,7 @@ def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
         screen = {"width": 0, "height": 0, "cursor_px": {"x": 0, "y": 0}, "cursor_norm": {"x": 0, "y": 0}, "active_window": ""}
 
     return {
+        "version": __version__,
         "has_api_key": bool(settings.gemini_api_key),
         "api_key_masked": mask_api_key(settings.gemini_api_key),
         "model": settings.gemini_live_model,
@@ -207,6 +213,20 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
         save_settings(updates, app.state.env_path)
         return _build_status_payload(app.state.env_path, len(app.state.active_sessions))
 
+    @app.post("/api/check-key")
+    async def api_check_key(payload: KeyRequest) -> dict[str, Any]:
+        """Tries a key before saving it. Listing the models costs no quota."""
+        key = payload.key.strip()
+        if len(key) < 20 or any(c.isspace() for c in key):
+            return {"ok": False, "reason": "format"}
+        try:
+            models = await asyncio.wait_for(asyncio.to_thread(_list_live_models_sync, key), 20)
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            return {"ok": False, "reason": "refused" if code in (400, 401, 403) else "network"}
+        save_settings({"gemini_api_key": key}, app.state.env_path)
+        return {"ok": True, "live_models": len(models)}
+
     @app.get("/api/models")
     async def api_models() -> dict[str, Any]:
         settings = load_settings(app.state.env_path)
@@ -228,6 +248,12 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     @app.post("/api/emergency-stop")
     async def api_emergency_stop() -> dict[str, Any]:
         return {"status": "ok", "stopped_sessions": await stop_all_sessions()}
+
+    @app.post("/api/open-key-page")
+    async def api_open_key_page() -> dict[str, Any]:
+        """In the user's own browser, where they are already signed in to Google: our window has a profile of its own."""
+        await asyncio.to_thread(webbrowser.open, "https://aistudio.google.com/apikey")
+        return {"status": "ok"}
 
     @app.get("/api/memory")
     async def api_memory() -> dict[str, Any]:

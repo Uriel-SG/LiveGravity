@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import locale
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Literal
 
 from dotenv import dotenv_values, set_key
 from pydantic import BaseModel, Field
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+FROZEN = bool(getattr(sys, "frozen", False))  # installed copy: one program with its own Python inside
+PROJECT_ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 
 
 def _data_dir() -> Path:
@@ -17,12 +20,30 @@ def _data_dir() -> Path:
     chosen = os.environ.get("LIVEGRAVITY_DATA", "").strip()
     if chosen:
         return Path(chosen)
-    if (PROJECT_ROOT / "installed.txt").exists():
+    if FROZEN:
         return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LiveGravity"
     return PROJECT_ROOT
 
 
 DATA_DIR = _data_dir()
+
+
+def module_command(module: str) -> list[str]:
+    """Command that runs one of our modules in a process of its own."""
+    return [sys.executable, "--module", module] if FROZEN else [sys.executable, "-m", module]
+
+
+def system_language() -> str:
+    """Used until the user chooses: the language of Windows when we speak it, otherwise English."""
+    try:
+        import ctypes
+
+        code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+    except (AttributeError, OSError):
+        code = os.environ.get("LANG", "")
+    return "it" if code.lower().startswith("it") else "en"
+
+
 DEFAULT_ENV_PATH = DATA_DIR / ".env"
 
 AUTO_MODEL = "auto"  # the first model with quota left, see FALLBACK_LIVE_MODELS in live_bridge
@@ -97,7 +118,7 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
     else:
         safety_mode = "smart"
 
-    raw_lang = _get("APP_LANGUAGE", "en").lower()
+    raw_lang = (_get("APP_LANGUAGE", "") or system_language()).lower()
     language: LanguageCode = "it" if raw_lang == "it" else "en"
 
     raw_port = _get("PORT", "8765")

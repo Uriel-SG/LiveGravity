@@ -9,7 +9,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-from backend.config import PROJECT_ROOT
+from backend.config import PROJECT_ROOT, module_command
 from backend.tools import browser_dom, som
 
 MAX_TEXT = 260
@@ -152,7 +152,7 @@ class ApprovalBanner:
                 return True
             try:
                 self._process = subprocess.Popen(
-                    [sys.executable, "-m", "backend.banner_window", *self._options],
+                    [*module_command("backend.banner_window"), *self._options],
                     cwd=str(PROJECT_ROOT),
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
