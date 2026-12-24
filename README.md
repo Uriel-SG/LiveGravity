@@ -4,6 +4,8 @@
 
 # LiveGravity
 
+**Website: [livegravity.urielsec.com](https://livegravity.urielsec.com)** · [Download for Windows](https://github.com/Uriel-SG/LiveGravity/releases/latest)
+
 **Talk to your Windows PC and let it do the work.** LiveGravity is a local bridge between the **Gemini Live API** (real-time voice plus screen sharing) and your desktop: it clicks, types, reads, checks the result and tells you how it went. It works in web pages, mail and chat, Windows apps, Microsoft Office, and in programs that are only a picture to Windows, such as an ERP seen through Remote Desktop.
 
 > The consumer Gemini app offers no external API for its screen-sharing stream. LiveGravity recreates that workflow in a local web console (screen capture + `AudioWorklet`, with the browser's echo cancellation) connected to the Gemini Live API through `google-genai`.
