@@ -446,7 +446,16 @@ def _() -> Any:
 
     started = browser_dom.launch_debug_browser(9333, "about:blank")
     assert started["status"] == "ok", started
-    time.sleep(6)
+    import httpx
+
+    def answers() -> bool:
+        try:
+            return httpx.get("http://127.0.0.1:9333/json/version", timeout=2).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    wait(answers, 45)
+    time.sleep(2)
 
     async def visit() -> Any:
         page = await browser_dom.dom_navigate("https://www.iana.org/domains", 9333)
