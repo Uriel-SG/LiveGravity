@@ -413,7 +413,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 - Only the **primary monitor** is captured and clicked.
 - Programs running **as administrator** ignore input from a normal process.
 - Picture-only windows are tested on the practice ERP, not yet in a real Remote Desktop session: try a test server first.
-- Voice messages have been tested on stand-in buttons (hold and click), not in the real chat programs. In WhatsApp Web, the browser's echo cancellation may weaken LiveGravity's own voice.
+- Voice messages: used for real in Telegram for Windows; in WhatsApp for Windows the recording is confirmed, the sending is tested on stand-in buttons; Signal has not been tried yet. In WhatsApp Web, the browser's echo cancellation may weaken LiveGravity's own voice.
 - Gmail, Outlook, WhatsApp, Telegram, Teams and Notion have been tested on stand-in pages with the same kinds of editors, not on real accounts: check the first messages before trusting it.
 - Google's own search answers need a paid Gemini plan; with a free key the search goes through your browser.
 - Screen frames arrive about once a second: quizzes and turn-based games are possible, action games are not.
