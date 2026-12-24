@@ -12,7 +12,7 @@ from google import genai
 from google.genai import types
 
 from backend import app_guides, assistant_tools, memory, reminders
-from backend.config import AppSettings, SafetyMode
+from backend.config import AUTO_MODEL, AppSettings, SafetyMode
 from backend.journal import Journal
 from backend.prompts import SYSTEM_INSTRUCTIONS
 from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, shell, skills, som, web, win32
@@ -39,7 +39,15 @@ PROMISE_SECONDS = 2.5  # after "I'm scrolling down" with no action at all
 STALL_SECONDS = 9.0  # silence after a tool result: the Live model sometimes forgets to go on
 MAX_RECONNECTS = 4
 # Quotas are counted per model: when the chosen one is exhausted the conversation continues on the next.
-FALLBACK_LIVE_MODELS: tuple[str, ...] = ("gemini-4-live", "gemini-3.8-live", "gemini-2.5-flash-native-audio-latest")
+# With the "auto" setting it starts from the first one.
+FALLBACK_LIVE_MODELS: tuple[str, ...] = (
+    "gemini-live-1",
+    "gemini-4-live",
+    "gemini-3.8-live",
+    "gemini-3.1-flash-live-preview",
+    "gemini-2.5-flash-native-audio-latest",
+)
+_MODEL_GONE_RE = re.compile(r"quota|is not found for api version|not supported for bidi|model.{0,40}no longer available", re.IGNORECASE)
 
 # Tools that change what is on screen: a fresh frame follows each of them.
 SCREEN_TOOLS: set[str] = desktop.MUTATING_DESKTOP_TOOLS | {
@@ -732,7 +740,9 @@ class LiveBridgeSession:
         self._resume_handle: str | None = None
         self._reconnects = 0
         self._going_away = False
-        self._model = settings.gemini_live_model
+        chosen = settings.gemini_live_model.strip()
+        self._model = FALLBACK_LIVE_MODELS[0] if chosen.lower() in {"", AUTO_MODEL} else chosen
+        self._screen_task: asyncio.Task[None] | None = None
         self._exhausted: set[str] = set()
         self.screen_surface = "monitor"
         self.tracker = TaskTracker()
@@ -1673,6 +1683,7 @@ class LiveBridgeSession:
 
     async def emergency_stop(self) -> None:
         self._stopped = True
+        self.stream_screen(False)
         self._cancel_check()
         for call_id, fut in list(self.pending_approvals.items()):
             if not fut.done():
@@ -1823,11 +1834,42 @@ class LiveBridgeSession:
                 mode: SafetyMode = raw_m if raw_m in {"confirm", "smart", "auto"} else "smart"  # type: ignore[assignment]
                 self.safety_mode = mode
                 await self._ws_send_json({"type": "safety_mode_updated", "mode": mode})
+            elif action == "screen_direct":
+                self.stream_screen(bool(data.get("on")), float(data.get("fps") or 1), bool(data.get("grid")))
             elif action == "screen_source":
                 self.screen_surface = str(data.get("surface") or "monitor")
             elif action == "emergency_stop":
                 await self.emergency_stop()
                 return
+
+    def stream_screen(self, on: bool, fps: float = 1.0, grid: bool = False) -> None:
+        """The whole screen taken by the program itself: no window to choose, and coordinates always match the mouse."""
+        if self._screen_task is not None:
+            self._screen_task.cancel()
+            self._screen_task = None
+        if on:
+            self.screen_surface = "monitor"
+            self._screen_task = asyncio.create_task(self._stream_screen(max(0.25, min(2.0, fps)), grid))
+
+    async def _stream_screen(self, fps: float, grid: bool) -> None:
+        previous: Any = None
+        sent_at = 0.0
+        while not self._stopped:
+            started = time.monotonic()
+            image = await asyncio.to_thread(desktop.grab_screen)
+            if image is not None:
+                small = await asyncio.to_thread(desktop.frame_signature, image)
+                # A still screen is sent every 4 seconds only, to save quota and context
+                if previous is None or started - sent_at >= 4 or desktop.signature_changed(previous, small):
+                    previous, sent_at = small, started
+                    jpeg = await asyncio.to_thread(desktop.live_jpeg, image, grid)
+                    await self._send_frame(None, jpeg)
+                    async with self._ws_send_lock:
+                        try:
+                            await self.websocket.send_bytes(bytes([PREFIX_VIDEO]) + jpeg)
+                        except Exception:
+                            return  # the page is gone
+            await asyncio.sleep(max(0.05, 1 / fps - (time.monotonic() - started)))
 
     async def _watch_reminders(self) -> None:
         """Says the reminders that are due, waiting for a pause so as not to talk over the user or an action."""
@@ -1944,7 +1986,7 @@ class LiveBridgeSession:
                     if error and not isinstance(error, (WebSocketDisconnect, asyncio.CancelledError)):
                         await self._ws_send_json({"type": "error", "message": str(error)})
                     break
-                if error is not None and "quota" in str(error).lower() and await self._switch_model():
+                if error is not None and _MODEL_GONE_RE.search(str(error)) and await self._switch_model():
                     if recv_browser is not None:  # otherwise nobody has spoken yet: the notice in the page is enough
                         restarted = "model"
                     continue
@@ -1964,6 +2006,7 @@ class LiveBridgeSession:
         finally:
             stall_watch.cancel()
             reminder_watch.cancel()
+            self.stream_screen(False)
             if recv_browser is not None and not recv_browser.done():
                 recv_browser.cancel()
             await self.emergency_stop()

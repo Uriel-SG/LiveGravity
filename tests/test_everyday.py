@@ -251,3 +251,78 @@ def test_reminders_survive_a_restart_and_are_said_once(tmp_path: Path) -> None:
     assert reminders.cancel("Marco", path)["status"] == "ok" and reminders.listing(path) == []
     with pytest.raises(ValueError, match="past"):
         reminders.add("x", at="2020-01-01T10:00", path=path)
+
+
+# ------------------------------------------------------------------ voice, model, screen
+
+
+def test_voice_speed_and_automatic_model(tmp_path: Path) -> None:
+    from backend.config import PRESET_VOICES, load_settings, save_settings
+
+    env = tmp_path / ".env"
+    assert load_settings(env).gemini_live_model == "auto" and load_settings(env).speech_speed == 1.0
+    assert save_settings({"speech_speed": 1.25}, env).speech_speed == 1.25
+    assert save_settings({"speech_speed": 9}, env).speech_speed == 1.6
+    env.write_text("SPEECH_SPEED=veloce\n", encoding="utf-8")
+    assert load_settings(env).speech_speed == 1.0
+    samples = {f.stem for f in Path("static/voices").glob("*.wav")}
+    assert samples == set(PRESET_VOICES) and PRESET_VOICES[0] == "Kore" and len(PRESET_VOICES) == 30
+
+
+def test_missing_model_is_replaced_like_an_exhausted_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend import live_bridge
+
+    errors = ["1008 None. models/gemini-live-1 is not found for API version v1beta", "1011 You exceeded your current quota"]
+    assert all(live_bridge._MODEL_GONE_RE.search(e) for e in errors)
+    assert not live_bridge._MODEL_GONE_RE.search("1008 session not found")
+    bridge = LiveBridgeSession(websocket=None, settings=AppSettings(gemini_api_key="dummy-key-123456"))  # type: ignore[arg-type]
+    assert bridge._model == live_bridge.FALLBACK_LIVE_MODELS[0]
+    assert asyncio.run(bridge._switch_model()) and bridge._model == live_bridge.FALLBACK_LIVE_MODELS[1]
+
+
+def test_screen_is_sent_when_it_changes_and_stops_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from PIL import Image
+
+    frames = [Image.new("RGB", (640, 400), c) for c in ("white", "white", "black", "black", "black")]
+    sent: list[bytes] = []
+
+    class Page:
+        async def send_bytes(self, data: bytes) -> None:
+            sent.append(data)
+
+    async def scenario() -> int:
+        bridge = LiveBridgeSession(websocket=Page(), settings=AppSettings(gemini_api_key="dummy-key-123456"))  # type: ignore[arg-type]
+        to_gemini: list[bytes] = []
+
+        async def frame(_session: Any, jpeg: bytes) -> None:
+            to_gemini.append(jpeg)
+
+        monkeypatch.setattr(desktop, "grab_screen", lambda: frames.pop(0) if frames else None)
+        monkeypatch.setattr(bridge, "_send_frame", frame)
+        bridge.stream_screen(True, fps=2)
+        monkeypatch.setattr(asyncio, "sleep", _quick(asyncio.sleep))
+        for _ in range(200):
+            if not frames:
+                break
+            await asyncio.sleep(0.01)
+        bridge.stream_screen(False)
+        assert bridge._screen_task is None and [d[0] for d in sent] == [2, 2]
+        return len(to_gemini)
+
+    assert asyncio.run(scenario()) == 2  # white, then black: identical frames are skipped
+
+
+def _quick(real: Any) -> Any:
+    return lambda seconds: real(min(seconds, 0.01))
+
+
+def test_memory_can_be_edited_from_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.main import create_app
+
+    monkeypatch.setattr(memory, "MEMORY_FILE", tmp_path / "memory.md")
+    client = TestClient(create_app(env_path=tmp_path / ".env"))
+    assert client.post("/api/memory", json={"text": "Uso Outlook\n\n- Fatture in Documenti\n"}).json()["notes"] == ["Uso Outlook", "Fatture in Documenti"]
+    assert client.get("/api/memory").json()["notes"][0] == "Uso Outlook"
+    assert client.post("/api/open-folder", json={"what": "C:/Windows"}).status_code == 422

@@ -1017,3 +1017,24 @@ body {
     overflow-y: auto;
   }
 }
+
+.field-hint a {
+  color: var(--accent, #8ab4f8);
+  text-decoration: underline;
+}
+
+/* Long settings on a small window: the content scrolls, title and buttons stay */
+.modal {
+  max-height: 100%;
+}
+
+.modal > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.modal-body {
+  overflow-y: auto;
+  min-height: 0;
+}

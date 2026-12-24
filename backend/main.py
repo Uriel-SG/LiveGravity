@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
@@ -11,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from google import genai
 from pydantic import BaseModel
 
+from backend import memory
 from backend.config import (
+    DATA_DIR,
     DEFAULT_ENV_PATH,
     PRESET_MODELS,
     PRESET_VOICES,
@@ -23,7 +26,7 @@ from backend.config import (
     mask_api_key,
     save_settings,
 )
-from backend.journal import Journal
+from backend.journal import LOGS_DIR, Journal
 from backend.live_bridge import LiveBridgeSession
 from backend.tools import anchors, banner, browser_dom, desktop, recorder, skills, win32
 from backend.tools.extension_bridge import extension_bridge
@@ -38,6 +41,15 @@ class ConfigUpdateRequest(BaseModel):
     language: LanguageCode | None = None
     agy_workspace: str | None = None
     safety_mode: SafetyMode | None = None
+    speech_speed: float | None = None
+
+
+class MemoryRequest(BaseModel):
+    text: str
+
+
+class OpenFolderRequest(BaseModel):
+    what: Literal["logs", "data", "extension"]
 
 
 class SkillSaveRequest(BaseModel):
@@ -71,6 +83,7 @@ def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
         "api_key_masked": mask_api_key(settings.gemini_api_key),
         "model": settings.gemini_live_model,
         "voice": settings.gemini_voice,
+        "speech_speed": settings.speech_speed,
         "language": settings.language,
         "preset_models": PRESET_MODELS,
         "preset_voices": PRESET_VOICES,
@@ -215,6 +228,21 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     @app.post("/api/emergency-stop")
     async def api_emergency_stop() -> dict[str, Any]:
         return {"status": "ok", "stopped_sessions": await stop_all_sessions()}
+
+    @app.get("/api/memory")
+    async def api_memory() -> dict[str, Any]:
+        return {"notes": memory.notes()}
+
+    @app.post("/api/memory")
+    async def api_memory_save(payload: MemoryRequest) -> dict[str, Any]:
+        return {"notes": await asyncio.to_thread(memory.replace_all, payload.text)}
+
+    @app.post("/api/open-folder")
+    async def api_open_folder(payload: OpenFolderRequest) -> dict[str, Any]:
+        folder = {"logs": LOGS_DIR, "data": DATA_DIR, "extension": PROJECT_ROOT / "extension"}[payload.what]
+        folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(folder))
+        return {"status": "ok", "folder": str(folder)}
 
     @app.get("/api/skills")
     async def api_skills_list() -> dict[str, Any]:

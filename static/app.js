@@ -6,10 +6,25 @@
   const LANG_STORAGE_KEY = "livegravity-lang";
   const PREFIX_AUDIO = 0x01;
   const PREFIX_VIDEO = 0x02;
+  const VOICE_STYLES = { Zephyr: ["bright", "brillante"], Puck: ["upbeat", "allegra"], Charon: ["informative", "da annunciatore"], Kore: ["firm", "decisa"], Fenrir: ["excitable", "vivace"], Leda: ["youthful", "giovane"], Orus: ["firm", "decisa"], Aoede: ["breezy", "leggera"], Callirrhoe: ["easy-going", "rilassata"], Autonoe: ["bright", "brillante"], Enceladus: ["breathy", "sussurrata"], Iapetus: ["clear", "chiara"], Umbriel: ["easy-going", "rilassata"], Algieba: ["smooth", "morbida"], Despina: ["smooth", "morbida"], Erinome: ["clear", "chiara"], Algenib: ["gravelly", "roca"], Rasalgethi: ["informative", "da annunciatore"], Laomedeia: ["upbeat", "allegra"], Achernar: ["soft", "delicata"], Alnilam: ["firm", "decisa"], Schedar: ["even", "regolare"], Gacrux: ["mature", "matura"], Pulcherrima: ["forward", "diretta"], Achird: ["friendly", "amichevole"], Zubenelgenubi: ["casual", "informale"], Vindemiatrix: ["gentle", "gentile"], Sadachbia: ["lively", "energica"], Sadaltager: ["knowledgeable", "competente"], Sulafat: ["warm", "calda"] };
   const systemThemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
   const I18N = {
     en: {
+      start_all: "Start assistant",
+      stop_all: "Stop",
+      start_all_tip: "Connects the voice, turns on the microphone and shows your screen to the assistant, in one click",
+      listen: "Listen",
+      voice_hint: "The new voice is used from the next connection. Samples are indicative.",
+      lbl_speed: "Speaking speed",
+      lbl_memory: "What the assistant remembers about you",
+      memory_ph: "One note per line, for example: I use Outlook for work mail",
+      memory_hint: "It adds notes when you say \"remember that...\". Edit or delete them here.",
+      open_logs: "Open log folder",
+      model_auto: "Automatic (recommended)",
+      key_help: 'Free key in one minute: open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, sign in with Google, press "Create API key", copy it here.',
+      toast_reminder: "Reminder: {text}",
+      toast_ext_old: "The Chrome extension is an old version: open chrome://extensions and press the reload arrow on LiveGravity.",
       toast_not_monitor: "You are sharing a single window or tab. Share the entire screen for precise clicks.",
       sys_resumed: "Connection renewed, same conversation.",
       toast_model_switched: "Gemini quota exhausted for {from}: continuing with {to}.",
@@ -50,8 +65,8 @@
       emergency_stop: "Emergency Stop",
       emergency_stop_tip: "Immediately abort running actions or agy tasks (Shift+Esc)",
       panel_vision: "Live Vision & Voice",
-      viewport_empty: "No active screen share.<br />Click <strong>Share Screen</strong> to stream your view to LiveGravity.",
-      viewport_note: "Share your entire primary monitor to keep UIA clicks and visual grounding accurately aligned.",
+      viewport_empty: "No active screen share.<br />Press <strong>Start assistant</strong>: voice, microphone and screen in one click.",
+      viewport_note: "The assistant sees the main screen only while sharing is on. Stop Screen hides it at any time.",
       connect_live: "Connect Live",
       disconnect: "Disconnect",
       cancel: "Cancel",
@@ -91,7 +106,7 @@
       key_missing: "Key status: missing — paste it here or in .env",
       lbl_model: "Gemini Live Model",
       check_models: "Check API Models",
-      model_hint: "Use \"Check API Models\" to list Live models enabled on your key.",
+      model_hint: "Leave it empty: the best model is chosen by itself, and another takes over when its quota ends. Use \"Check API Models\" to list Live models enabled on your key.",
       lbl_voice: "Preset Voice",
       lbl_workspace: "Antigravity Workspace Folder (optional)",
       workspace_placeholder: "e.g. C:\\Users\\you\\Projects\\MyApp",
@@ -129,6 +144,20 @@
       sys_error: "ERROR: {msg}",
     },
     it: {
+      start_all: "Avvia assistente",
+      stop_all: "Ferma",
+      start_all_tip: "Collega la voce, accende il microfono e mostra lo schermo all'assistente, con un solo clic",
+      listen: "Ascolta",
+      voice_hint: "La nuova voce si usa dal prossimo collegamento. I campioni sono indicativi.",
+      lbl_speed: "Velocità di parlata",
+      lbl_memory: "Cosa ricorda di te",
+      memory_ph: "Una nota per riga, per esempio: per la posta di lavoro uso Outlook",
+      memory_hint: "Aggiunge note quando dici «ricordati che...». Qui puoi modificarle o cancellarle.",
+      open_logs: "Apri cartella registro",
+      model_auto: "Automatico (consigliato)",
+      key_help: 'Chiave gratuita in un minuto: apri <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, accedi con Google, premi «Crea chiave API» e copiala qui.',
+      toast_reminder: "Promemoria: {text}",
+      toast_ext_old: "L'estensione di Chrome è una versione vecchia: apri chrome://extensions e premi la freccia di aggiornamento su LiveGravity.",
       toast_not_monitor: "Stai condividendo una sola finestra o scheda. Condividi lo schermo intero per clic precisi.",
       sys_resumed: "Connessione rinnovata, stessa conversazione.",
       toast_model_switched: "Quota Gemini esaurita per {from}: continuo con {to}.",
@@ -169,8 +198,8 @@
       emergency_stop: "Stop Emergenza",
       emergency_stop_tip: "Tronca subito azioni o task agy (Shift+Esc)",
       panel_vision: "Visione & Voce Live",
-      viewport_empty: "Nessuna condivisione attiva.<br />Premi <strong>Condividi Schermo</strong> per inviare la vista a LiveGravity.",
-      viewport_note: "Condividi lo schermo intero del monitor primario per allineare correttamente clic UIA e grounding visivo.",
+      viewport_empty: "Nessuna condivisione attiva.<br />Premi <strong>Avvia assistente</strong>: voce, microfono e schermo con un clic.",
+      viewport_note: "L'assistente vede lo schermo principale solo mentre è acceso. Con «Stop Schermo» lo nascondi quando vuoi.",
       connect_live: "Connetti Live",
       disconnect: "Disconnetti",
       cancel: "Annulla",
@@ -210,7 +239,7 @@
       key_missing: "Stato chiave: mancante — inseriscila qui o in .env",
       lbl_model: "Modello Gemini Live",
       check_models: "Verifica Modelli API",
-      model_hint: "Usa \"Verifica Modelli API\" per leggere i modelli Live abilitati sulla tua chiave.",
+      model_hint: "Lascialo vuoto: il modello migliore viene scelto da solo e, se finisce la quota, continua un altro. Usa \"Verifica Modelli API\" per leggere i modelli Live abilitati sulla tua chiave.",
       lbl_voice: "Voce Predefinita",
       lbl_workspace: "Cartella Workspace Antigravity (opzionale)",
       workspace_placeholder: "es. C:\\Users\\tuo\\Progetti\\MyApp",
@@ -279,6 +308,11 @@
     selectedCallId: null,
     lastFocusBeforeModal: null,
     deferredInstallPrompt: null,
+    directScreen: false,
+    startAfterReady: false,
+    speech: new window.SpeechSpeed(1),
+    voiceSample: null,
+    warnedOldExtension: false,
     skills: [],
     selectedSkillSlug: null,
     recording: false,
@@ -306,6 +340,13 @@
     screenVideo: document.getElementById("screenVideo"),
     viewportEmpty: document.getElementById("viewportEmpty"),
     viewportHud: document.getElementById("viewportHud"),
+    startAllBtn: document.getElementById("startAllBtn"),
+    screenImage: document.getElementById("screenImage"),
+    playVoiceBtn: document.getElementById("playVoiceBtn"),
+    cfgSpeed: document.getElementById("cfgSpeed"),
+    cfgSpeedValue: document.getElementById("cfgSpeedValue"),
+    cfgMemory: document.getElementById("cfgMemory"),
+    openLogsBtn: document.getElementById("openLogsBtn"),
     connectBtn: document.getElementById("connectBtn"),
     shareScreenBtn: document.getElementById("shareScreenBtn"),
     sendFrameBtn: document.getElementById("sendFrameBtn"),
@@ -400,7 +441,7 @@
 
     // Update dynamic stateful labels
     setConnStatus(state.wsStatus);
-    el.shareScreenBtn.textContent = state.screenStream ? t("stop_screen") : t("share_screen");
+    el.shareScreenBtn.textContent = state.screenStream || state.directScreen ? t("stop_screen") : t("share_screen");
     el.micBtn.textContent = state.micEnabled ? t("mic_on") : t("mic_off");
     updateGridButtonUi();
     el.toggleKeyBtn.textContent = el.cfgApiKey.type === "password" ? t("show") : t("hide");
@@ -481,6 +522,8 @@
       el.sendTextBtn.disabled = true;
     }
     el.connBadge.innerHTML = `<span class="badge-dot"></span>${label}`;
+    el.startAllBtn.textContent = status === "offline" ? t("start_all") : t("stop_all");
+    el.startAllBtn.classList.toggle("btn-primary", status === "offline");
     updateSessionControls();
   }
 
@@ -540,17 +583,32 @@
     (status.preset_voices || ["Kore"]).forEach((v) => {
       const opt = document.createElement("option");
       opt.value = v;
-      opt.textContent = v;
+      const style = VOICE_STYLES[v];
+      opt.textContent = style ? `${v} (${style[state.lang === "it" ? 1 : 0]})` : v;
       el.cfgVoice.appendChild(opt);
     });
 
-    el.cfgModel.value = status.model || "gemini-live-1";
+    el.cfgModel.value = !status.model || status.model === "auto" ? "" : status.model;
+    setSpeed(status.speech_speed || 1);
+    warnOldExtension(status);
     el.cfgVoice.value = status.voice || "Kore";
     el.cfgWorkspace.value = status.agy_workspace || "";
     el.cfgSafety.value = status.safety_mode || "confirm";
     el.cfgApiKeyHint.textContent = status.has_api_key
       ? t("key_configured", { masked: status.api_key_masked })
       : t("key_missing");
+  }
+
+  function warnOldExtension(status) {
+    if (state.warnedOldExtension || !status.extension || !status.extension.outdated) return;
+    state.warnedOldExtension = true;
+    showToast(t("toast_ext_old"), "warn", 15000);
+  }
+
+  function setSpeed(rate) {
+    state.speech.setRate(rate);
+    el.cfgSpeed.value = String(state.speech.rate);
+    el.cfgSpeedValue.textContent = `${state.speech.rate.toFixed(2)}x`;
   }
 
   async function refreshStatus() {
@@ -748,10 +806,20 @@
     const int16 = new Int16Array(arrayBuffer);
     if (int16.length === 0) return;
 
-    const float32 = new Float32Array(int16.length);
+    const spoken = new Float32Array(int16.length);
     for (let i = 0; i < int16.length; i++) {
-      float32[i] = int16[i] / 0x8000;
+      spoken[i] = int16[i] / 0x8000;
     }
+    playSamples(ctx, state.speech.process(spoken));
+  }
+
+  function finishSpeech() {
+    const rest = state.speech.flush();
+    if (rest.length) playSamples(ensurePlaybackContext(), rest);
+  }
+
+  function playSamples(ctx, float32) {
+    if (!float32.length) return;
     const audioBuf = ctx.createBuffer(1, float32.length, 24000);
     audioBuf.copyToChannel(float32, 0);
 
@@ -775,6 +843,7 @@
       try { node.stop(); } catch (_) {}
     });
     state.activeAudioNodes.clear();
+    state.speech.reset();
     state.nextPlayTime = 0;
   }
 
@@ -883,7 +952,48 @@
     );
   }
 
+  // The program takes the picture of the screen by itself: nothing to choose, and it is always the whole monitor.
+  function setDirectScreen(on) {
+    state.directScreen = on;
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      const fps = Number(el.fpsSelect.value) || 1;
+      state.ws.send(JSON.stringify({ type: "screen_direct", on, fps, grid: state.gridEnabled }));
+      el.telFps.textContent = on ? fps.toFixed(1) : "0.0";
+    }
+    el.screenImage.classList.toggle("active", on);
+    if (!on) el.screenImage.removeAttribute("src");
+    el.viewportEmpty.style.display = on || state.screenStream ? "none" : "block";
+    el.viewportHud.textContent = "IDLE · COORDS 0-1000";
+    el.shareScreenBtn.textContent = on || state.screenStream ? t("stop_screen") : t("share_screen");
+    el.shareScreenBtn.classList.toggle("btn-active", on || Boolean(state.screenStream));
+  }
+
+  function showDirectFrame(buffer) {
+    if (!state.directScreen) return;
+    const old = el.screenImage.src;
+    el.screenImage.src = URL.createObjectURL(new Blob([buffer], { type: "image/jpeg" }));
+    if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+    state.sentFrameCount += 1;
+    el.viewportHud.textContent = `${Number(el.fpsSelect.value).toFixed(1)} FPS · #${state.sentFrameCount} · COORDS 0-1000`;
+  }
+
+  async function startAll() {
+    if (state.wsStatus !== "offline") {
+      endSessionCleanly();
+      return;
+    }
+    if (state.config && !state.config.has_api_key) {
+      showToast(t("toast_key_needed"), "warn");
+      openSettingsModal();
+      return;
+    }
+    if (!state.micEnabled) await toggleMic(); // first the permission, then the conversation
+    state.startAfterReady = !state.screenStream;
+    connectLive();
+  }
+
   function restartFrameLoop() {
+    if (state.directScreen) setDirectScreen(true);
     if (state.frameTimer) {
       window.clearInterval(state.frameTimer);
       state.frameTimer = null;
@@ -899,6 +1009,10 @@
   }
 
   async function toggleScreenShare() {
+    if (state.directScreen) {
+      setDirectScreen(false);
+      return;
+    }
     if (state.screenStream) {
       stopScreenShare();
       return;
@@ -1055,6 +1169,8 @@
         const view = new Uint8Array(event.data);
         if (view.byteLength > 1 && view[0] === PREFIX_AUDIO) {
           enqueuePcm24k(event.data.slice(1));
+        } else if (view.byteLength > 1 && view[0] === PREFIX_VIDEO) {
+          showDirectFrame(event.data.slice(1));
         }
         return;
       }
@@ -1071,10 +1187,17 @@
           setConnStatus("live");
           appendTranscript("sys", t("sys_live_ready", { model: msg.model, voice: msg.voice }));
           showToast(t("toast_live_ok"), "ok");
+          el.modelLabel.textContent = msg.model;
           if (state.screenStream) {
             sendScreenSource();
             captureAndSendFrame(true);
+          } else if (state.startAfterReady) {
+            setDirectScreen(true);
           }
+          state.startAfterReady = false;
+          break;
+        case "reminder":
+          showToast(t("toast_reminder", { text: msg.text }), "warn", 20000);
           break;
         case "resumed":
           appendTranscript("sys", t("sys_resumed"));
@@ -1101,6 +1224,7 @@
           appendTranscript("model", msg.text);
           break;
         case "turn_complete":
+          finishSpeech();
           sealTranscriptTurn();
           break;
         case "interrupted":
@@ -1149,6 +1273,7 @@
       renderApprovalBanner();
       setConnStatus("offline");
       state.ws = null;
+      if (state.directScreen) setDirectScreen(false);
       if (ev.code === 4001) {
         openSettingsModal();
       }
@@ -1230,6 +1355,7 @@
     el.toggleKeyBtn.textContent = t("show");
     el.settingsModal.classList.add("open");
     el.cfgApiKey.focus();
+    apiFetch("/api/memory").then((data) => { el.cfgMemory.value = (data.notes || []).join("\n"); }).catch(() => {});
   }
 
   function closeSettingsModal() {
@@ -1383,7 +1509,7 @@
   function trapModalFocus(ev) {
     if (!el.settingsModal.classList.contains("open") || ev.key !== "Tab") return;
     const focusables = el.settingsModal.querySelectorAll(
-      "button:not(:disabled), input:not(:disabled), select:not(:disabled)"
+      "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea, a[href]"
     );
     if (focusables.length === 0) return;
     const first = focusables[0];
@@ -1405,7 +1531,19 @@
   });
 
   el.safetySelect.addEventListener("change", () => changeSafetyMode(el.safetySelect.value));
+  el.startAllBtn.addEventListener("click", startAll);
   el.connectBtn.addEventListener("click", connectLive);
+  el.cfgSpeed.addEventListener("input", () => setSpeed(Number(el.cfgSpeed.value)));
+  el.playVoiceBtn.addEventListener("click", async () => {
+    if (state.voiceSample) state.voiceSample.pause();
+    state.voiceSample = new Audio(`/static/voices/${encodeURIComponent(el.cfgVoice.value)}.wav`);
+    state.voiceSample.preservesPitch = true;
+    state.voiceSample.playbackRate = state.speech.rate;
+    await state.voiceSample.play().catch(() => {});
+  });
+  el.openLogsBtn.addEventListener("click", () => {
+    apiFetch("/api/open-folder", { method: "POST", body: JSON.stringify({ what: "logs" }) }).catch((err) => showToast(err.message, "error"));
+  });
   el.shareScreenBtn.addEventListener("click", toggleScreenShare);
   el.sendFrameBtn.addEventListener("click", () => captureAndSendFrame(true));
   el.launchCdpBtn.addEventListener("click", async () => {
@@ -1426,6 +1564,7 @@
     state.gridEnabled = !state.gridEnabled;
     localStorage.setItem(GRID_STORAGE_KEY, state.gridEnabled ? "1" : "0");
     updateGridButtonUi();
+    if (state.directScreen) setDirectScreen(true);
     if (state.screenStream && state.wsStatus === "live") captureAndSendFrame();
   });
   el.endSessionBtn.addEventListener("click", endSessionCleanly);
@@ -1570,7 +1709,8 @@
     el.saveSettingsBtn.disabled = true;
     try {
       const payload = {
-        gemini_live_model: el.cfgModel.value.trim() || "gemini-live-1",
+        gemini_live_model: el.cfgModel.value.trim() || "auto",
+        speech_speed: Number(el.cfgSpeed.value),
         gemini_voice: el.cfgVoice.value,
         language: state.lang,
         agy_workspace: el.cfgWorkspace.value.trim(),
@@ -1583,6 +1723,7 @@
         method: "POST",
         body: JSON.stringify(payload),
       });
+      await apiFetch("/api/memory", { method: "POST", body: JSON.stringify({ text: el.cfgMemory.value }) });
       applyStatus(updated);
       closeSettingsModal();
       showToast(t("toast_saved"), "ok");
@@ -1643,6 +1784,7 @@
     if (document.hidden) return;
     try {
       const status = await apiFetch("/api/status");
+      warnOldExtension(status);
       el.telExt.textContent = status.extension && status.extension.connected ? "ON" : "OFF";
       el.telCdp.textContent = status.cdp && status.cdp.available ? `:${status.cdp_port || 9222}` : "OFF";
     } catch (_) { /* server restarting */ }

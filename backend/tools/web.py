@@ -238,10 +238,11 @@ def draft_link(
 
 
 _NEXT = {
-    "email": "The draft is open but NOT sent. Check recipient, subject and text on it, tell the user in one sentence and ask whether to "
-    "send it, unless they already told you to send. Attachments are added by hand: the 'attach' button, then file_dialog.",
-    "meeting": "The form is open but the event does NOT exist until it is saved. Check day and time on it. For a Google Meet link press "
-    "the button that adds the video call; then Save, and Send to invite the guests, if the user agreed.",
+    "email": "The draft is open and NOT sent. If the user told you to send it, go on now: check recipient, subject and text on the page, then "
+    "press Send, and only then say it is sent. Otherwise tell them in one sentence what it contains and ask. Attachments are added by hand: the 'attach' button, then file_dialog.",
+    "meeting": "Only the form is open: the event does NOT exist and nobody is invited yet. If the user asked to organise it or to invite, go "
+    "on now: dom_list_elements, press the button that adds the video call if they want one, then Save, then Send for the invitations, and "
+    "only then say it is done. If they only asked to prepare it, say what it contains and ask.",
     "meet_now": "The meeting room opens in the browser. Your voice and the user's microphone are also heard by the others: remind the "
     "user that they can mute you.",
     "whatsapp": "The chat is open with the text in the box, NOT sent. Check the name at the top of the chat before pressing Enter.",
@@ -270,4 +271,4 @@ async def open_draft(kind: str, language: str = "en", port: int = browser_dom.DE
         page = {"status": "ok", "opened_with": "default browser", "bridge": "not connected: use the desktop tools on this page"}
     elif re.search(r"accounts\.google\.com|login\.(?:live|microsoftonline)\.com|/signin", str(page.get("url"))):
         return {"status": "error", "error": "The site asks to sign in: the user must do it themselves, then repeat the request.", "url": page.get("url")}
-    return {**{k: v for k, v in page.items() if k in {"status", "title", "opened_in", "loaded", "opened_with", "bridge"}}, **result}
+    return {**{k: v for k, v in page.items() if k in {"status", "title", "opened_in", "opened_with", "bridge"}}, **result}

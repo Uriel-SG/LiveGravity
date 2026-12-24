@@ -1,8 +1,9 @@
-const CACHE_NAME = "livegravity-static-v5";
+const CACHE_NAME = "livegravity-static-v6";
 const STATIC_ASSETS = [
   "/",
   "/static/styles.css",
   "/static/app.js",
+  "/static/speech-speed.js",
   "/static/pcm-worklet.js",
   "/static/favicon.png",
   "/static/icon-192.png",

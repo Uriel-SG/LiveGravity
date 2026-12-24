@@ -216,6 +216,34 @@ def capture_live_jpeg_bytes(max_w: int = 1280, quality: int = 75) -> bytes | Non
         return None
 
 
+def frame_signature(image: Image.Image) -> np.ndarray:
+    return np.asarray(image.convert("RGB").resize((96, 54), Image.Resampling.BILINEAR), dtype=np.int16)
+
+
+def signature_changed(before: np.ndarray, after: np.ndarray) -> bool:
+    """Counts the changed cells instead of averaging them: a small dialog or a typed word must not be averaged away."""
+    return int((np.abs(after - before).sum(axis=2) > 24).sum()) >= 2
+
+
+def live_jpeg(image: Image.Image, grid: bool = False) -> bytes:
+    """Frame for the Live model, with the 0-1000 coordinate lines when asked."""
+    frame = image.convert("RGB")
+    if frame.width > 1280:
+        frame = frame.resize((1280, round(frame.height * 1280 / frame.width)), Image.Resampling.LANCZOS)
+    if grid:
+        veil = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(veil)
+        for i in range(1, 10):
+            x, y, text = frame.width * i // 10, frame.height * i // 10, str(i * 100)
+            draw.line([(x, 0), (x, frame.height)], fill=(26, 115, 232, 87))
+            draw.line([(0, y), (frame.width, y)], fill=(26, 115, 232, 87))
+            for left, top in ((x - 13, 2), (2, y - 7)):
+                draw.rectangle([left, top, left + 27, top + 13], fill=(19, 19, 20, 190))
+                draw.text((left + 4, top + 1), text, fill=(138, 180, 248, 255))
+        frame = Image.alpha_composite(frame.convert("RGBA"), veil).convert("RGB")
+    return encode_jpeg(frame, 1280, 72)
+
+
 def _is_browser_window(title: str) -> bool:
     return win32.is_browser_title(title)
 

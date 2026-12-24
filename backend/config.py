@@ -25,20 +25,22 @@ def _data_dir() -> Path:
 DATA_DIR = _data_dir()
 DEFAULT_ENV_PATH = DATA_DIR / ".env"
 
+AUTO_MODEL = "auto"  # the first model with quota left, see FALLBACK_LIVE_MODELS in live_bridge
 PRESET_MODELS: list[str] = [
     "gemini-live-1",
-    "gemini-2.5-flash-native-audio-preview-12-2025",
-    "gemini-live-duplex-1",
     "gemini-4-live",
+    "gemini-3.8-live",
+    "gemini-3.1-flash-live-preview",
+    "gemini-2.5-flash-native-audio-latest",
 ]
 
 PRESET_VOICES: list[str] = [
-    "Kore",
-    "Puck",
-    "Charon",
-    "Fenrir",
-    "Aoede",
-]
+    "Kore", "Zephyr", "Puck", "Charon", "Fenrir", "Leda", "Orus", "Aoede",
+    "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome",
+    "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima",
+    "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat",
+]  # fmt: skip
+MIN_SPEED, MAX_SPEED = 0.8, 1.6
 
 SafetyMode = Literal["confirm", "smart", "auto"]
 LanguageCode = Literal["en", "it"]
@@ -46,9 +48,10 @@ LanguageCode = Literal["en", "it"]
 
 class AppSettings(BaseModel):
     gemini_api_key: str = ""
-    gemini_live_model: str = "gemini-live-1"
+    gemini_live_model: str = AUTO_MODEL
     gemini_grounding_model: str = "gemini-flash-lite-latest"
     gemini_voice: str = "Kore"
+    speech_speed: float = 1.0
     language: LanguageCode = "en"
     agy_workspace: str = ""
     safety_mode: SafetyMode = "smart"
@@ -56,6 +59,13 @@ class AppSettings(BaseModel):
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1, le=65535)
     journal: bool = True
+
+
+def parse_speed(value: Any) -> float:
+    try:
+        return round(max(MIN_SPEED, min(MAX_SPEED, float(str(value).replace(",", ".")))), 2)
+    except (TypeError, ValueError):
+        return 1.0
 
 
 def mask_api_key(key: str) -> str:
@@ -104,9 +114,10 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
 
     return AppSettings(
         gemini_api_key=_get("GEMINI_API_KEY", ""),
-        gemini_live_model=_get("GEMINI_LIVE_MODEL", "gemini-live-1") or "gemini-live-1",
+        gemini_live_model=_get("GEMINI_LIVE_MODEL", AUTO_MODEL) or AUTO_MODEL,
         gemini_grounding_model=_get("GEMINI_GROUNDING_MODEL", "gemini-flash-lite-latest") or "gemini-flash-lite-latest",
         gemini_voice=_get("GEMINI_VOICE", "Kore") or "Kore",
+        speech_speed=parse_speed(_get("SPEECH_SPEED", "1")),
         language=language,
         agy_workspace=_get("AGY_WORKSPACE", ""),
         safety_mode=safety_mode,
@@ -128,6 +139,7 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
         "gemini_live_model": "GEMINI_LIVE_MODEL",
         "gemini_grounding_model": "GEMINI_GROUNDING_MODEL",
         "gemini_voice": "GEMINI_VOICE",
+        "speech_speed": "SPEECH_SPEED",
         "language": "APP_LANGUAGE",
         "agy_workspace": "AGY_WORKSPACE",
         "safety_mode": "SAFETY_MODE",
@@ -146,6 +158,8 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
         if field_name == "safety_mode":
             low = value.lower()
             value = low if low in {"confirm", "smart", "auto"} else "smart"
+        if field_name == "speech_speed":
+            value = f"{parse_speed(value):g}"
         if field_name == "language":
             value = "it" if value.lower() == "it" else "en"
         set_key(str(target), env_name, value, quote_mode="never")
