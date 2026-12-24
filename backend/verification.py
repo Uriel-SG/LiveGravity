@@ -66,6 +66,15 @@ class TaskTracker:
         return " / ".join(u.strip() for u in self._utterances[-3:] if u.strip())
 
     @property
+    def worked(self) -> bool:
+        """At least one tool was called since the user last spoke."""
+        return bool(self._calls)
+
+    @property
+    def latest(self) -> str:
+        return self._utterances[-1].strip() if self._utterances else ""
+
+    @property
     def request_to_judge(self) -> str:
         """For the inspector: an earlier request, already dealt with, must not be found "undone" by a later one."""
         *earlier, latest = [u.strip() for u in self._utterances[-3:] if u.strip()] or [""]
@@ -224,10 +233,23 @@ _ANNOUNCES_RE = re.compile(
     r"(?:^|[.!:;,]\s*|\b(?:ora|adesso|subito|ok|bene)\s+)(?:"
     r"(?:mi sposto|scorro|scrollo|scendo|salgo|risalgo|torno|vado|apro|chiudo|clicco|premo|cerco|scrivo|inserisco|compilo|"
     r"seleziono|eseguo|avvio|lancio|creo|salvo|elimino|sposto|copio|incollo|modifico|aggiungo|registro|confermo|annullo|"
+    r"invio|mando|rispondo|inoltro|organizzo|preparo|programmo|memorizzo|annoto|segno|prendo nota|alzo|abbasso|affianco|massimizzo|"
     r"imposto|ingrandisco|zoomo|controllo|verifico|leggo|provo|riprovo|procedo|continuo|proseguo)\b"
-    r"|(?:i'll|i will|i'm going to|let me|scrolling|opening|closing|clicking|searching|typing|going|trying|verifying|checking|creating|saving|running|starting|looking)\b)",
+    r"|(?:i'll|i will|i'm going to|let me|scrolling|opening|closing|clicking|searching|typing|going|trying|verifying|checking|creating|saving|running|starting|looking|sending|replying|adding|setting|remembering|noting)\b)",
     re.IGNORECASE,
 )
+
+
+_REMEMBER_RE = re.compile(
+    r"(?<!ti )(?<!mi )\b(?:ricordati|ricorda (?:che|questo|di)|ricordatelo|tieni a mente|memorizza|annotati|annota (?:che|questo)|"
+    r"segnati|remember (?:that|this|to)|keep in mind|make a note)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_to_remember(request: str) -> bool:
+    """Saying 'noted' is not remembering: without a tool nothing is left at the next session."""
+    return bool(_REMEMBER_RE.search(request)) and "do you remember" not in request.lower()
 
 
 def announces_action(text: str) -> bool:

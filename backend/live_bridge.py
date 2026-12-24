@@ -22,6 +22,7 @@ from backend.verification import (
     MAX_REFUSED,
     TaskTracker,
     announces_action,
+    asks_to_remember,
     correction_message,
     halt_message,
     promise_message,
@@ -1630,7 +1631,10 @@ class LiveBridgeSession:
     def _turn_finished(self) -> None:
         said, acted = self._turn_text, self._turn_acted
         self._turn_text, self._turn_acted = "", False
-        if not acted and not self.active_tool_tasks and self._nudges < 2 and announces_action(said):
+        promised = announces_action(said) or (
+            asks_to_remember(self.tracker.latest) and not self.tracker.worked and "?" not in said and bool(said.strip())
+        )
+        if not acted and not self.active_tool_tasks and self._nudges < 2 and promised:
             self._promise_task = asyncio.create_task(self._hold_to_promise(said))
 
     async def _hold_to_promise(self, said: str) -> None:

@@ -313,6 +313,42 @@ def test_promise_is_recognised(said: str, promise: bool) -> None:
     assert announces_action(said) is promise
 
 
+@pytest.mark.parametrize(
+    ("request_", "wanted"),
+    [
+        ("Ricordati che il mio commercialista si chiama Marco.", True),
+        ("remember that invoices go in Documents", True),
+        ("Memorizza questo indirizzo", True),
+        ("Ti ricordi che cosa ti ho chiesto ieri?", False),
+        ("Do you remember that song?", False),
+        ("Apri il blocco note", False),
+    ],
+)
+def test_remembering_needs_more_than_words(request_: str, wanted: bool) -> None:
+    from backend.verification import asks_to_remember
+
+    assert asks_to_remember(request_) is wanted
+
+
+def test_remembering_is_followed_up_only_when_nothing_was_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> list[bool]:
+        bridge = LiveBridgeSession(websocket=None, settings=AppSettings(gemini_api_key="dummy-key-123456"))  # type: ignore[arg-type]
+        bridge.tracker.user_said("Ricordati che Marco è il commercialista")
+        outcomes = []
+        for calls in (0, 1):
+            if calls:
+                bridge.tracker.refusal("memory_update", {"note": "x"}, acts=False)
+            bridge._promise_task = None
+            bridge._turn_text = "Va bene, me ne ricordo."
+            bridge._turn_finished()
+            outcomes.append(bridge._promise_task is not None)
+            if bridge._promise_task:
+                bridge._promise_task.cancel()
+        return outcomes
+
+    assert asyncio.run(scenario()) == [True, False]
+
+
 def test_promise_without_action_is_followed_up(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(live_bridge, "PROMISE_SECONDS", 0.02)
     sent: list[str] = []
