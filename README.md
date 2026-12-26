@@ -6,7 +6,7 @@
 
 **Website: [livegravity.urielsec.com](https://livegravity.urielsec.com)** · [Download for Windows](https://github.com/Uriel-SG/LiveGravity/releases/latest)
 
-**Talk to your Windows PC and let it do the work.** LiveGravity is a local bridge between the **Gemini Live API** (real-time voice plus screen sharing) and your desktop: it clicks, types, reads, checks the result and tells you how it went. It works in web pages, mail and chat, Windows apps, Microsoft Office, and in programs that are only a picture to Windows, such as an ERP seen through Remote Desktop.
+**Talk to your Windows PC and let it do the work.** LiveGravity is a local bridge between the **Gemini Live API** (real-time voice plus screen sharing) and your desktop: it clicks, types, reads, checks the result and tells you how it went. It works in web pages, mail and chat, Windows apps, Microsoft Office, and in programs that are only a picture to Windows, such as an ERP seen through Remote Desktop. It also works without you in front of it: long jobs in the background, tasks at a set time, and orders from your phone.
 
 > The consumer Gemini app offers no external API for its screen-sharing stream. LiveGravity recreates that workflow in a local web console (screen capture + `AudioWorklet`, with the browser's echo cancellation) connected to the Gemini Live API through `google-genai`.
 
@@ -24,7 +24,7 @@ The installer is not signed with a paid certificate, so Windows SmartScreen may 
 
 **Updates:** when a new version is out, a bar at the top says so. Press **Update**: the program downloads it, checks its SHA-256 against the one GitHub declares, closes, installs it and reopens. Nothing is installed without that press. Versions before 4.1.2 have no such button: update them once by hand.
 
-Closing the window closes the program. Settings, skills, memory and logs are in `%LOCALAPPDATA%\LiveGravity`, apart from the program: updating or removing it does not touch them.
+Closing the window closes the program, unless you switch on [Silent mode](#silent-mode). Settings, skills, memory and logs are in `%LOCALAPPDATA%\LiveGravity`, apart from the program: updating or removing it does not touch them.
 
 ### From the source
 
@@ -70,6 +70,9 @@ From version 2.2 on, the extension updates itself when LiveGravity does; before 
 - *"Create a Python script in this folder, run it and close the message it shows."*
 - *"Watch how I do this, then do it yourself with other values."*
 - *"Lock the PC."*
+- *"What do I have today?"* · *"Am I free on Thursday afternoon?"*
+- *"Install Node and check that it works."* · *"On the server website, update the packages."*
+- *"Every weekday at 8 send me the day's appointments and the weather in Rome."*
 - From your phone: *"Send me the quote for Bianchi"*, *"what is on the screen?"*, *"update the website server"*.
 
 ## Features
@@ -255,15 +258,22 @@ flowchart TB
         TRACK["verification.py<br/>proof, corrections, limits"]
         TOOLS["tools/<br/>desktop, web, Office, shell, skills"]
         BANNER["banner_window.py<br/>separate process"]
+        PLANS["plans/<br/>what is done by itself, calendar"]
+        WORK["work/<br/>jobs in the background"]
+        PHONE["remote/<br/>the user's own bot"]
     end
 
     subgraph GEMINI["Gemini API"]
         LIVE["Live model<br/>voice, video, tool calls"]
         VISION["Vision models<br/>grounding, inspector, skill writing"]
+        FLASH["Flash models<br/>background jobs"]
     end
 
     PC["Windows desktop, Office,<br/>Remote Desktop, files"]
     WEB["Web pages"]
+    TG["Telegram"]
+    CAL["iCal calendar, mailbox"]
+    AGY["Antigravity, SSH servers"]
 
     USER <--> CONSOLE
     CONSOLE <-->|"/ws/live: audio, frames, events"| MAIN
@@ -277,11 +287,19 @@ flowchart TB
     TOOLS <-->|"/ws/extension"| EXT
     TOOLS -->|"CDP, port 9222"| WEB
     EXT --> WEB
+    BRIDGE --> WORK
+    PLANS --> WORK
+    WORK <--> FLASH
+    WORK --> AGY
+    PLANS --> CAL
+    PLANS --> PHONE
+    PHONE <--> TG
+    PHONE <-->|"a session like the spoken one"| BRIDGE
 ```
 
 **Media.** The browser captures the microphone as 16 kHz PCM and sends it over a WebSocket. The server captures the main screen and sends a frame when something changes, or every 4 seconds. Gemini's voice comes back as 24 kHz PCM; `static/speech-speed.js` changes its speed (WSOLA) before playing it.
 
-**One action at a time.** Gemini may request several tools together. Those that need the mouse, the keyboard or the screen go through a single queue in the order requested; long or passive ones, such as Antigravity tasks and skills, can overlap.
+**One action at a time.** Gemini may request several tools together. Those that need the mouse, the keyboard or the screen go through a single queue in the order requested; long or passive ones, such as background jobs, the calendar and skills, can overlap.
 
 ### Life of an action
 
@@ -454,10 +472,11 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | Memory, calendar, plans | `memory_update`, `reminder`, `calendar_read`, `schedule` |
 | Skills | `skill_list`, `skill_read`, `skill_save`, `skill_delete` |
 | Background jobs | `work_start`, `work_status`, `work_stop`, `work_answer` |
+| Phone | `phone_send`, when Telegram is connected |
 
 ## Privacy and security
 
-**What is sent to Gemini:** your voice, the frames of your main screen while sharing is on, your memory notes, screenshots for target search and verification, and the results of the tools, including text read from windows and documents. While recording a skill, also the text typed in ordinary fields and up to 10 screenshots. Everything visible on the shared screen can be seen by the model.
+**What is sent to Gemini:** your voice, the frames of your main screen while sharing is on, your memory notes, screenshots for target search and verification, and the results of the tools, including text read from windows and documents. For a background job, its description and what its commands, files and pages return; if Antigravity does it, they go to Antigravity. While recording a skill, also the text typed in ordinary fields and up to 10 screenshots. Everything visible on the shared screen can be seen by the model.
 
 **What stays on the PC:** the API key (used only to call Gemini), skills, anchors, journal and settings. Web searches go to Google or Bing through your browser; those of background jobs and of the phone use a tab behind the others, closed at once. OCR, UI Automation and anchor matching run locally.
 
@@ -477,6 +496,9 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | Something does not work after installing | Run `LiveGravity.exe --module backend.selftest` in the program folder, then open `logs/selftest.json` |
 | A program ignores clicks | It runs as administrator: start LiveGravity as administrator too |
 | "The PC is locked" | Windows blocks mouse, keyboard and screen until you unlock it |
+| The Telegram bot does not answer | The PC must be on, awake and online, with LiveGravity running (Silent mode). The state is in Settings, *From your phone*. A bot can serve one program only |
+| A scheduled task was not done | Settings, *Scheduled*, says how the last time went; **Now** tries it at once. LiveGravity must be running at that time |
+| The calendar does not connect | The address needed is the *secret* one in iCal format, which usually ends in `.ics`, not that of the calendar's page |
 | `Cancel 0 running task(s)` on `Ctrl+C` | Harmless: a connection left open by the browser was dropped |
 | Something else went wrong | Settings, *Open log folder*: the file of the day lists requests, actions and results |
 
@@ -489,7 +511,8 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 - Voice messages: used for real in Telegram for Windows; in WhatsApp for Windows the recording is confirmed, the sending is tested on stand-in buttons; Signal has not been tried yet. In WhatsApp Web, the browser's echo cancellation may weaken LiveGravity's own voice.
 - Gmail, Outlook, WhatsApp, Telegram, Teams and Notion have been tested on stand-in pages with the same kinds of editors, not on real accounts: check the first messages before trusting it.
 - Google's own search answers need a paid Gemini plan; with a free key the search goes through your browser. Background jobs and the phone need the browser extension for it.
-- From the phone LiveGravity answers only while the PC is on, awake and online.
+- From the phone, and at a scheduled time, LiveGravity works only while the PC is on, awake and online.
+- Telegram, calendar and e-mail are new: they have been tested with a stand-in bot, public calendars and a stand-in mail server. Please report what does not work with your accounts.
 - Screen frames arrive about once a second: quizzes and turn-based games are possible, action games are not.
 - The model can still make mistakes, and so can the inspector. On real data use **Smart** and read the banner before answering.
 
