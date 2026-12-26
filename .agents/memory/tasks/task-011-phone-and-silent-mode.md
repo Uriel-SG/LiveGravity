@@ -1,5 +1,5 @@
 # Task T-11: v4.3 — Telegram e modalità silenziosa
-Status: bozza 4.3.0, da validare dall'utente | Updated: 2026-12-26
+Status: pubblicata 4.3.0, non ancora provata dall'utente con un bot vero | Updated: 2026-12-26
 
 ## Decisioni (ADR)
 1. **Un messaggio dal telefono è una conversazione Live come le altre** (`LiveBridgeSession` con `remote=True`): `Line` prende il posto della pagina e trasforma la trascrizione in messaggi. Stessi strumenti, stesse regole, stesse conferme: niente motore parallelo da tenere allineato.

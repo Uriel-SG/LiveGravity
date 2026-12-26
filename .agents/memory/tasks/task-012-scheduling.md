@@ -1,5 +1,5 @@
 # Task T-12: v4.4 — Pianificazioni, calendario, resoconto del mattino
-Status: bozza 4.4.0, da validare dall'utente | Updated: 2026-12-26
+Status: pubblicata 4.4.0, non ancora provata dall'utente con account veri | Updated: 2026-12-26
 
 ## Decisioni (ADR)
 1. **Il resoconto lo compone il programma** (`plans/agenda.py`), non un modello: orari esatti, nessuna quota, funziona anche senza Gemini. Solo le richieste in più (meteo, notizie) sono un lavoro Flash, che non riceve gli impegni.
