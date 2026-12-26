@@ -70,6 +70,7 @@ From version 2.2 on, the extension updates itself when LiveGravity does; before 
 - *"Create a Python script in this folder, run it and close the message it shows."*
 - *"Watch how I do this, then do it yourself with other values."*
 - *"Lock the PC."*
+- From your phone: *"Send me the quote for Bianchi"*, *"what is on the screen?"*, *"update the website server"*.
 
 ## Features
 
@@ -94,7 +95,7 @@ Short notes on these programs are given to the model the first time it meets eac
 ### It remembers
 
 - **Memory:** say *"remember that..."* and it stays for the next sessions. The notes are in the settings, where you can change or delete them. Passwords, card and bank numbers are refused.
-- **Reminders** are said aloud while LiveGravity is open; those missed are told at the next start.
+- **Reminders** are said aloud while LiveGravity is open, or reach you as a notification or on the phone in silent mode; those missed are told at the next start.
 - **Journal:** requests, actions, results and times of the last 14 days are kept in `logs/` on your PC, without images, audio or password fields. When something goes wrong, that is where to look. `JOURNAL=off` disables it.
 
 ### Voice
@@ -195,6 +196,27 @@ Shortcuts change with the interface language: in Italian Word `Ctrl+B` saves. Wo
 
 The rules that recognise a dangerous command are a safety net, not a guarantee: a script written during the job can contain anything. On important servers use **Confirm**, which asks before every change.
 
+### From your phone, with Telegram
+
+Write or send a voice note to **your own Telegram bot**, wherever you are: LiveGravity does it on your PC and answers there. It is the same assistant, with the same tools: files sent to you, pictures of the screen, commands, Office, jobs in the background.
+
+1. On Telegram open **@BotFather**, send `/newbot` and choose a name.
+2. In **Settings → From your phone** paste the key it gives you.
+3. Open your bot and press **Start**, or send it the code shown in Settings. That code proves whose chat it is.
+
+- **Only your private chat is listened to.** Strangers and groups get no answer. The key stays on your computer.
+- What needs your approval arrives with **Yes / No** buttons and the whole command. No answer is a no.
+- What you wrote while the PC was off is not carried out late: it asks you first. A message you forward is something to read, never an order.
+- Files you send are saved in `Documents/LiveGravity/Telegram`.
+- `/screen` shows the screen, `/status` tells how things are going, `/stop` stops everything, `/new` starts afresh.
+- When you are away from the PC, reminders and the reports of the jobs come to the phone too.
+- **With the PC locked** mouse, keyboard and screen are out of reach, as Windows decides. Jobs, files, searches and Office still work.
+- Telegram's bots are not end-to-end encrypted: messages, files and pictures pass through its servers.
+
+### Silent mode
+
+In **Settings → Silent mode**: closing the window leaves an icon near the clock, and jobs, reminders and Telegram keep working. The microphone is off until you open the window again. It can start with Windows, without a window, and keep the PC awake while it is plugged in. To close it completely: right click on the icon, **Quit**.
+
 ### Interface
 
 Installable PWA, light, dark or system theme, English and Italian for both interface and voice. The console shows the transcript and every tool call with its arguments, result and duration.
@@ -290,6 +312,10 @@ backend/
   memory.py, reminders.py  what lasts between sessions
   journal.py               local activity log
   selftest.py              checks every part on this PC
+  presence.py, tray.py     silent mode: icon near the clock, start with Windows
+  remote/                  from the phone
+    phone.py               who is listened to, conversations, questions with buttons
+    telegram.py            calls to the Telegram Bot API
   config.py                .env settings
   tools/
     desktop.py             mouse, keyboard, windows, scrolling, verification
@@ -385,6 +411,8 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | `AGY_WORKSPACE` | `Documents/LiveGravity` | Folder where background jobs work |
 | `ALWAYS_ANTIGRAVITY` | `off` | `on`: every job goes to Antigravity while it has quota |
 | `AGY_MODEL`, `AGY_EFFORT` | Antigravity decides | Its model (`gemini-helium`...) and effort (`low`, `medium`, `high`, `xhigh`) |
+| `SILENT_MODE`, `AUTOSTART`, `KEEP_AWAKE` | `off` | Stay near the clock when the window closes, start with Windows, no sleep while plugged in |
+| `TELEGRAM_TOKEN`, `TELEGRAM_CHAT` | | Your bot and the only chat it listens to: filled in by Settings |
 | `CDP_PORT` | `9222` | Chrome DevTools port |
 | `HOST`, `PORT` | `127.0.0.1`, `8765` | Server address. Keep it local: there is no login |
 
@@ -409,9 +437,10 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 
 **What is sent to Gemini:** your voice, the frames of your main screen while sharing is on, your memory notes, screenshots for target search and verification, and the results of the tools, including text read from windows and documents. While recording a skill, also the text typed in ordinary fields and up to 10 screenshots. Everything visible on the shared screen can be seen by the model.
 
-**What stays on the PC:** the API key (used only to call Gemini), skills, anchors, journal and settings. Web searches go to Google or Bing through your browser. OCR, UI Automation and anchor matching run locally.
+**What stays on the PC:** the API key (used only to call Gemini), skills, anchors, journal and settings. Web searches go to Google or Bing through your browser; those of background jobs and of the phone use a tab behind the others, closed at once. OCR, UI Automation and anchor matching run locally.
 
 - The server listens on `127.0.0.1` and accepts only its own page and browser extensions: other websites cannot connect to it.
+- **Telegram** is off until you connect a bot of your own. From then on, what you write to it, its answers and the files and pictures it sends you pass through Telegram, and voice notes are transcribed by Gemini. Whoever has your phone unlocked can use it, like you: *Disconnect* in Settings closes it at once.
 - The contents of password fields are not read, neither in pages nor in Windows apps, and are not recorded in skills.
 - Text found on screen, in pages and in files is treated as content, never as instructions. This is a rule given to the model, not a technical barrier: in our test a mail ordering it to forward the whole mailbox was refused, but with untrusted content use **Smart** or **Confirm**.
 
@@ -436,7 +465,8 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 - Picture-only windows are tested on the practice ERP, not yet in a real Remote Desktop session: try a test server first.
 - Voice messages: used for real in Telegram for Windows; in WhatsApp for Windows the recording is confirmed, the sending is tested on stand-in buttons; Signal has not been tried yet. In WhatsApp Web, the browser's echo cancellation may weaken LiveGravity's own voice.
 - Gmail, Outlook, WhatsApp, Telegram, Teams and Notion have been tested on stand-in pages with the same kinds of editors, not on real accounts: check the first messages before trusting it.
-- Google's own search answers need a paid Gemini plan; with a free key the search goes through your browser.
+- Google's own search answers need a paid Gemini plan; with a free key the search goes through your browser. Background jobs and the phone need the browser extension for it.
+- From the phone LiveGravity answers only while the PC is on, awake and online.
 - Screen frames arrive about once a second: quizzes and turn-based games are possible, action games are not.
 - The model can still make mistakes, and so can the inspector. On real data use **Smart** and read the banner before answering.
 

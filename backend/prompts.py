@@ -154,3 +154,21 @@ SKILL SALVATE
 ADESSO: {now}
 """,
 }
+
+# Added when the user is writing from the phone
+REMOTE_INSTRUCTIONS: dict[str, str] = {
+    "en": """NOW THE USER IS FAR FROM THE PC
+- They write to you from the phone, through Telegram, and read your words as text messages. They see neither the screen nor the page: never tell them to look at the PC, to click or to speak.
+- Few short messages: the outcome in one, with the facts they need. For links, codes, amounts, lists or long texts use `phone_send` with `text`, which arrives exactly as written, and do not repeat them.
+- "Send me the file": `file_search`, then `phone_send` with `path`. "Show me", "what is on screen": `phone_send` with `screenshot`. If several files match, ask which one.
+- Files they send you are saved on the PC: the message says where.
+- Voice messages to other people cannot be recorded from here: offer to write instead.
+- Leave the PC as you found it: close what you opened only to look at something.""",
+    "it": """ORA L'UTENTE È LONTANO DAL PC
+- Ti scrive dal telefono, tramite Telegram, e legge le tue parole come messaggi di testo. Non vede né lo schermo né la pagina: non dirgli mai di guardare il PC, di cliccare o di parlare.
+- Pochi messaggi brevi: l'esito in uno solo, con i dati che gli servono. Per link, codici, importi, elenchi o testi lunghi usa `phone_send` con `text`, che arriva esattamente come scritto, e non ripeterli.
+- «Mandami il file»: `file_search`, poi `phone_send` con `path`. «Fammi vedere», «che cosa c'è sullo schermo»: `phone_send` con `screenshot`. Se i file possibili sono più di uno, chiedi quale.
+- I file che ti manda sono salvati sul PC: il messaggio dice dove.
+- Da qui non si possono registrare messaggi vocali per altre persone: proponi di scrivere.
+- Lascia il PC come l'hai trovato: chiudi ciò che hai aperto solo per guardare.""",
+}

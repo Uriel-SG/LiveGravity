@@ -84,6 +84,14 @@ class AppSettings(BaseModel):
     port: int = Field(default=8765, ge=1, le=65535)
     journal: bool = True
     update_check: bool = True
+    silent_mode: bool = False  # closing the window leaves the program near the clock
+    autostart: bool = False
+    keep_awake: bool = False
+    telegram_token: str = ""
+    telegram_chat: int = 0  # the only chat that is listened to
+
+
+_YES = {"on", "1", "true", "yes"}
 
 
 def parse_speed(value: Any) -> float:
@@ -137,6 +145,8 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
     except ValueError:
         cdp_port = 9222
 
+    raw_chat = _get("TELEGRAM_CHAT", "")
+
     return AppSettings(
         gemini_api_key=_get("GEMINI_API_KEY", ""),
         gemini_live_model=_get("GEMINI_LIVE_MODEL", AUTO_MODEL) or AUTO_MODEL,
@@ -145,7 +155,7 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         speech_speed=parse_speed(_get("SPEECH_SPEED", "1")),
         language=language,
         agy_workspace=_get("AGY_WORKSPACE", ""),
-        always_antigravity=_get("ALWAYS_ANTIGRAVITY", "off").lower() in {"on", "1", "true", "yes"},
+        always_antigravity=_get("ALWAYS_ANTIGRAVITY", "off").lower() in _YES,
         agy_model=_get("AGY_MODEL", ""),
         agy_effort=_get("AGY_EFFORT", ""),
         safety_mode=safety_mode,
@@ -154,6 +164,11 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         port=max(1, min(65535, port)),
         journal=_get("JOURNAL", "on").lower() not in {"off", "0", "false", "no"},
         update_check=_get("UPDATE_CHECK", "on").lower() not in {"off", "0", "false", "no"},
+        silent_mode=_get("SILENT_MODE", "off").lower() in _YES,
+        autostart=_get("AUTOSTART", "off").lower() in _YES,
+        keep_awake=_get("KEEP_AWAKE", "off").lower() in _YES,
+        telegram_token=_get("TELEGRAM_TOKEN", ""),
+        telegram_chat=int(raw_chat) if raw_chat.isdigit() else 0,
     )
 
 
@@ -178,6 +193,11 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
         "cdp_port": "CDP_PORT",
         "host": "HOST",
         "port": "PORT",
+        "silent_mode": "SILENT_MODE",
+        "autostart": "AUTOSTART",
+        "keep_awake": "KEEP_AWAKE",
+        "telegram_token": "TELEGRAM_TOKEN",
+        "telegram_chat": "TELEGRAM_CHAT",
     }
 
     for field_name, env_name in key_map.items():
@@ -192,7 +212,7 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
             value = low if low in {"confirm", "smart", "auto"} else "smart"
         if field_name == "speech_speed":
             value = f"{parse_speed(value):g}"
-        if field_name == "always_antigravity":
+        if field_name in {"always_antigravity", "silent_mode", "autostart", "keep_awake"}:
             value = "on" if updates[field_name] is True else "off"
         if field_name == "language":
             value = "it" if value.lower() == "it" else "en"

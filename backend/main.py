@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from google import genai
 from pydantic import BaseModel
 
-from backend import __version__, memory, updates
+from backend import __version__, memory, presence, reminders, updates
 from backend.config import (
     DATA_DIR,
     DEFAULT_ENV_PATH,
@@ -31,6 +31,7 @@ from backend.config import (
 )
 from backend.journal import LOGS_DIR, Journal
 from backend.live_bridge import LiveBridgeSession
+from backend.remote.phone import Phone
 from backend.tools import anchors, banner, browser_dom, desktop, recorder, skills, win32
 from backend.tools.extension_bridge import extension_bridge
 from backend.work import antigravity, commands, jobs, servers
@@ -49,6 +50,14 @@ class ConfigUpdateRequest(BaseModel):
     agy_effort: str | None = None
     safety_mode: SafetyMode | None = None
     speech_speed: float | None = None
+    silent_mode: bool | None = None
+    autostart: bool | None = None
+    keep_awake: bool | None = None
+
+
+class PhoneRequest(BaseModel):
+    action: Literal["connect", "new_code", "test", "forget", "open_father", "open_bot"]
+    key: str = ""
 
 
 class ServersRequest(BaseModel):
@@ -89,6 +98,29 @@ class RecordStopRequest(BaseModel):
     save: bool = True
 
 
+class SharedHotkey:
+    """Shift+Esc for the page and for the phone: Windows gives it to one owner at a time."""
+
+    def __init__(self, on_panic: Any) -> None:
+        self._on_panic, self._users, self._lock = on_panic, 0, asyncio.Lock()
+        self._key: win32.PanicHotkey | None = None
+
+    async def acquire(self) -> None:
+        async with self._lock:
+            self._users += 1
+            if self._key is None:
+                loop = asyncio.get_running_loop()
+                self._key = win32.PanicHotkey(lambda: asyncio.run_coroutine_threadsafe(self._on_panic(), loop))
+                await asyncio.to_thread(self._key.start)
+
+    async def release(self) -> None:
+        async with self._lock:
+            self._users -= 1
+            if self._users <= 0 and self._key is not None:
+                key, self._key, self._users = self._key, None, 0
+                await asyncio.to_thread(key.stop)
+
+
 def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
     settings = load_settings(env_path)
     agy_path = find_agy_path()
@@ -115,6 +147,10 @@ def _build_status_payload(env_path: Path, active_count: int) -> dict[str, Any]:
         "always_antigravity": settings.always_antigravity,
         "agy_model": settings.agy_model,
         "agy_effort": settings.agy_effort,
+        "silent_mode": settings.silent_mode,
+        "autostart": settings.autostart,
+        "keep_awake": settings.keep_awake,
+        "can_stay": presence.managed,
         "screen": screen,
         "active_sessions": active_count,
     }
@@ -148,7 +184,11 @@ def _is_local_origin(origin: str | None, allowed_hosts: set[str], allow_extensio
 def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await phone.start()
+        alone = asyncio.create_task(tell_when_alone())
         yield
+        alone.cancel()
+        await phone.stop()
         if app.state.jobs.stop_all():  # what they had started must not outlive the program
             for _ in range(30):
                 if not app.state.jobs.running():
@@ -176,17 +216,51 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
         )
     app.state.active_sessions: set[LiveBridgeSession] = set()
 
+    app.state.ui_lock = asyncio.Lock()
+
     async def on_panic() -> None:
         for sess in list(app.state.active_sessions):
             await sess.notify_emergency()
-        await stop_all_sessions()
+        await stop_all_sessions(from_pc=True)
 
-    async def stop_all_sessions() -> int:
+    async def stop_all_sessions(from_pc: bool = False) -> int:
         await asyncio.to_thread(app.state.jobs.stop_all)
         sessions = list(app.state.active_sessions)
         for sess in sessions:
             await sess.emergency_stop()
+        await phone.halt(from_pc)
         return len(sessions)
+
+    async def stop_from_phone() -> None:
+        for sess in list(app.state.active_sessions):
+            await sess.notify_emergency()
+        await stop_all_sessions()
+
+    hotkey = SharedHotkey(on_panic)
+    phone = Phone(lambda: app.state.env_path, app.state.jobs, lambda: app.state.active_sessions, stop_from_phone, app.state.ui_lock, hotkey)
+    app.state.phone = phone
+
+    def notify(title: str, text: str) -> None:
+        if presence.tray is not None and presence.tray.visible:
+            presence.tray.notify(title, text)
+
+    def job_heard(event: dict[str, Any]) -> None:  # called by the threads of the jobs
+        if event.get("type") == "job_ended" and not app.state.active_sessions and not phone.connected:
+            notify(event["task"][:60], event["report"])  # told aloud too, at the next conversation
+
+    app.state.jobs.watchers.add(job_heard)
+
+    async def tell_when_alone() -> None:
+        """No window and no phone: what is due appears as a Windows notification. And the banner of a job that has ended is put away."""
+        while True:
+            await asyncio.sleep(3)
+            if app.state.active_sessions:
+                continue
+            if not app.state.jobs.running():
+                app.state.approval_banner.stop()
+            if not phone.connected and presence.tray is not None and presence.tray.visible:
+                for due in await asyncio.to_thread(reminders.due):
+                    notify("Promemoria" if load_settings(app.state.env_path).language == "it" else "Reminder", due["text"])
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -238,7 +312,9 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     @app.post("/api/config")
     async def api_config(payload: ConfigUpdateRequest) -> dict[str, Any]:
         updates = payload.model_dump(exclude_none=True)
-        save_settings(updates, app.state.env_path)
+        saved = save_settings(updates, app.state.env_path)
+        if updates.keys() & {"silent_mode", "autostart", "keep_awake"}:
+            await asyncio.to_thread(presence.apply, saved)
         return _build_status_payload(app.state.env_path, len(app.state.active_sessions))
 
     @app.post("/api/check-key")
@@ -322,6 +398,34 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     @app.post("/api/work/install")
     async def api_work_install() -> dict[str, Any]:
         return antigravity.install()
+
+    @app.get("/api/phone")
+    async def api_phone() -> dict[str, Any]:
+        return phone.shown()
+
+    @app.post("/api/phone")
+    async def api_phone_change(payload: PhoneRequest) -> dict[str, Any]:
+        if payload.action == "connect":
+            return await phone.connect(payload.key)
+        if payload.action == "forget":
+            await phone.forget()
+        elif payload.action == "new_code":
+            phone.new_code()
+        elif payload.action in {"open_father", "open_bot"}:  # in the user's own browser, which knows their Telegram
+            link = "https://t.me/BotFather" if payload.action == "open_father" else phone.shown()["link"]
+            if link:
+                await asyncio.to_thread(webbrowser.open, link)
+        else:
+            sent = await phone.send(phone.words()["test"])
+            return {"ok": sent["status"] == "ok", **phone.shown()}
+        return {"ok": True, **phone.shown()}
+
+    @app.post("/api/window/open")
+    async def api_window_open() -> dict[str, Any]:
+        """Asked by a second start of the program."""
+        if presence.managed:
+            presence.open_window.set()
+        return {"status": "ok", "managed": presence.managed}
 
     @app.get("/api/servers")
     async def api_servers() -> dict[str, Any]:
@@ -473,19 +577,19 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
 
         journal = Journal(enabled=settings.journal)
         bridge = LiveBridgeSession(
-            websocket=websocket, settings=settings, approval_banner=app.state.approval_banner, journal=journal, work=app.state.jobs
-        )
+            websocket=websocket, settings=settings, approval_banner=app.state.approval_banner, journal=journal, work=app.state.jobs,
+            phone=phone, ui_lock=app.state.ui_lock,
+        )  # fmt: skip
         app.state.active_sessions.add(bridge)
-        loop = asyncio.get_running_loop()
+        await phone.give_way()
         # Shift+Esc must work while the assistant is driving another window, not only in this tab.
-        panic = win32.PanicHotkey(lambda: asyncio.run_coroutine_threadsafe(on_panic(), loop))
-        await asyncio.to_thread(panic.start)
+        await hotkey.acquire()
         await asyncio.to_thread(app.state.approval_banner.start)  # opened hidden, so that the first request is immediate
         try:
             await bridge.run()
         finally:
             journal.close()
-            await asyncio.to_thread(panic.stop)
+            await hotkey.release()
             app.state.active_sessions.discard(bridge)
             if not app.state.active_sessions and not app.state.jobs.running():  # a job may still have to ask something
                 app.state.approval_banner.stop()

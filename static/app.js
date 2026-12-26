@@ -11,6 +11,39 @@
 
   const I18N = {
     en: {
+      phone_title: "From your phone, with Telegram",
+      phone_hint: "Write or send voice notes to your own bot from anywhere: LiveGravity does it on this PC and answers there. It asks for a yes with buttons, and listens to nobody else.",
+      phone_step1: "On Telegram open <b>@BotFather</b>, send <code>/newbot</code> and choose a name.",
+      phone_step2: "Paste here the key it gives you. It stays on this computer.",
+      phone_open_father: "Open BotFather",
+      phone_key_ph: "Key of your bot",
+      phone_connect: "Connect",
+      phone_pair: "Now show that the chat is yours: open the bot and press Start, or send it this code.",
+      phone_open: "Open @{bot}",
+      phone_new_code: "New code",
+      phone_test: "Send a test",
+      phone_forget: "Disconnect",
+      phone_state_off: "",
+      phone_state_starting: "Connecting…",
+      phone_state_pairing: "Waiting for the code in the chat…",
+      phone_state_expired: "The code has expired.",
+      phone_state_connected: "Connected to @{bot}. Send it a message.",
+      phone_state_refused: "Telegram no longer accepts this key. Disconnect, then paste a new one.",
+      phone_state_conflict: "Another program is using this bot: create one only for LiveGravity.",
+      phone_state_offline: "Telegram cannot be reached. I keep trying.",
+      phone_err_format: "This does not look like the key of a bot: it is made of numbers, a colon and letters.",
+      phone_err_refused: "Telegram does not recognise this key. Copy it again from BotFather.",
+      phone_err_network: "Telegram cannot be reached. Check the connection and try again.",
+      phone_tested: "Sent: look at your phone.",
+      phone_not_tested: "It could not be sent.",
+      phone_stay_tip: "To be reachable with the window closed, also switch on Silent mode here below.",
+      stay_title: "Silent mode",
+      stay_silent: "Stay active when I close the window",
+      stay_silent_hint: "An icon remains near the clock: jobs, reminders and Telegram keep working. The microphone is off until you open the window again. To close completely: right click on the icon, Quit.",
+      stay_autostart: "Start with Windows, without opening the window",
+      stay_awake: "Keep the PC awake while it is plugged in",
+      stay_awake_hint: "A sleeping PC receives nothing. The screen can still go off. With the PC locked, jobs, files and searches work; mouse and screen do not.",
+      stay_source: "Available in the installed program.",
       work_title: "Jobs in the background",
       work_hint: "Installing, configuring, programming, servers: LiveGravity does them by itself, without the screen, while you go on with something else.",
       work_always: "Always use Antigravity",
@@ -232,6 +265,39 @@
       sys_error: "ERROR: {msg}",
     },
     it: {
+      phone_title: "Dal telefono, con Telegram",
+      phone_hint: "Scrivi o manda vocali al tuo bot, ovunque tu sia: LiveGravity lo fa su questo PC e ti risponde lì. Chiede un sì con i pulsanti e non ascolta nessun altro.",
+      phone_step1: "Su Telegram apri <b>@BotFather</b>, invia <code>/newbot</code> e scegli un nome.",
+      phone_step2: "Incolla qui la chiave che ti dà. Resta su questo computer.",
+      phone_open_father: "Apri BotFather",
+      phone_key_ph: "Chiave del tuo bot",
+      phone_connect: "Collega",
+      phone_pair: "Ora dimostra che la chat è tua: apri il bot e premi Avvia, oppure scrivigli questo codice.",
+      phone_open: "Apri @{bot}",
+      phone_new_code: "Nuovo codice",
+      phone_test: "Manda una prova",
+      phone_forget: "Scollega",
+      phone_state_off: "",
+      phone_state_starting: "Mi collego…",
+      phone_state_pairing: "Aspetto il codice nella chat…",
+      phone_state_expired: "Il codice è scaduto.",
+      phone_state_connected: "Collegato a @{bot}. Mandagli un messaggio.",
+      phone_state_refused: "Telegram non accetta più questa chiave. Scollega e incollane una nuova.",
+      phone_state_conflict: "Un altro programma sta usando questo bot: creane uno solo per LiveGravity.",
+      phone_state_offline: "Telegram non è raggiungibile. Continuo a provare.",
+      phone_err_format: "Non sembra la chiave di un bot: è fatta di numeri, due punti e lettere.",
+      phone_err_refused: "Telegram non riconosce questa chiave. Copiala di nuovo da BotFather.",
+      phone_err_network: "Telegram non è raggiungibile. Controlla la connessione e riprova.",
+      phone_tested: "Inviato: guarda il telefono.",
+      phone_not_tested: "Non è stato possibile inviarlo.",
+      phone_stay_tip: "Per essere raggiungibile a finestra chiusa, attiva anche la Modalità silenziosa qui sotto.",
+      stay_title: "Modalità silenziosa",
+      stay_silent: "Resta attivo quando chiudo la finestra",
+      stay_silent_hint: "Rimane un'icona vicino all'orologio: lavori, promemoria e Telegram continuano. Il microfono è spento finché non riapri la finestra. Per chiudere del tutto: tasto destro sull'icona, Esci.",
+      stay_autostart: "Avvia insieme a Windows, senza aprire la finestra",
+      stay_awake: "Tieni sveglio il PC quando è collegato alla corrente",
+      stay_awake_hint: "Un PC in sospensione non riceve nulla. Lo schermo può comunque spegnersi. Con il PC bloccato funzionano lavori, file e ricerche; mouse e schermo no.",
+      stay_source: "Disponibile nel programma installato.",
       work_title: "Lavori in background",
       work_hint: "Installare, configurare, programmare, server: LiveGravity li fa da solo, senza schermo, mentre tu continui con altro.",
       work_always: "Usa sempre Antigravity",
@@ -916,9 +982,97 @@
   work.el("cfgAgyModel").addEventListener("change", () => work.renderEfforts(work.el("cfgAgyEffort").value));
   work.el("agyInstallBtn").addEventListener("click", () => work.install());
   work.el("serverAddBtn").addEventListener("click", () => work.addServer({}).querySelector("input").focus());
-  // Closing the window ends the program, and the job with it: the browser asks whether that is wanted
+  // Without the silent mode, closing the window ends the program and the job with it: the browser asks whether that is wanted
   window.addEventListener("beforeunload", (ev) => {
-    if (work.running > 0) ev.preventDefault();
+    const stays = state.config && state.config.silent_mode && state.config.can_stay;
+    if (work.running > 0 && !stays) ev.preventDefault();
+  });
+
+  // The phone: a key, then a code that proves whose chat it is. These buttons act at once, without "Save"
+  const phone = {
+    info: { state: "off" },
+    timer: 0,
+
+    showChoice(status) {
+      work.el("cfgSilent").checked = Boolean(status.silent_mode);
+      work.el("cfgAutostart").checked = Boolean(status.autostart);
+      work.el("cfgAwake").checked = Boolean(status.keep_awake);
+      work.el("cfgSilent").disabled = !status.can_stay;
+      work.el("cfgSilent").title = status.can_stay ? "" : t("stay_source");
+      phone.renderStay();
+    },
+
+    renderStay() {
+      work.el("cfgAutostart").disabled = !work.el("cfgSilent").checked || work.el("cfgSilent").disabled;
+      if (!work.el("cfgSilent").checked) work.el("cfgAutostart").checked = false;
+      phone.render();
+    },
+
+    render(error = "") {
+      const info = phone.info;
+      const known = info.state !== "off";
+      const pairing = known && !info.paired;
+      work.el("phoneNew").hidden = known;
+      work.el("phonePair").hidden = !pairing || !info.code;
+      work.el("phoneCode").textContent = info.code || "";
+      work.el("phoneOpenBtn").textContent = t("phone_open", { bot: info.bot || "bot" });
+      work.el("phoneCodeBtn").hidden = !pairing || Boolean(info.code);
+      work.el("phoneTestBtn").hidden = info.state !== "connected";
+      work.el("phoneForgetBtn").hidden = !known;
+      work.el("phoneKey").setAttribute("aria-label", t("phone_key_ph"));
+      const name = info.state === "pairing" && !info.code ? "expired" : info.state;
+      let text = error || t(`phone_state_${name}`, { bot: info.bot });
+      if (!error && info.state === "connected" && !work.el("cfgSilent").checked && !work.el("cfgSilent").disabled) text += ` ${t("phone_stay_tip")}`;
+      work.el("phoneState").textContent = text;
+      work.el("phoneState").classList.toggle("welcome-error", Boolean(error) || ["refused", "conflict"].includes(info.state));
+    },
+
+    // While the settings are open the state is followed: the code may be written at any moment
+    async follow() {
+      window.clearTimeout(phone.timer);
+      if (!el.settingsModal.classList.contains("open")) return;
+      const before = phone.info.state;
+      try {
+        phone.info = await apiFetch("/api/phone");
+        if (before !== phone.info.state) phone.render();
+        else if (phone.info.state === "pairing") phone.render();
+      } catch (_) { /* tried again below */ }
+      phone.timer = window.setTimeout(phone.follow, 2000);
+    },
+
+    async act(action, button, more = {}) {
+      button.disabled = true;
+      try {
+        const res = await apiFetch("/api/phone", { method: "POST", body: JSON.stringify({ action, ...more }) });
+        if (res.state) phone.info = res;
+        phone.render(res.reason ? t(`phone_err_${res.reason}`) : "");
+        return res;
+      } catch (err) {
+        phone.render(err.message);
+        return { ok: false };
+      } finally {
+        button.disabled = false;
+      }
+    },
+  };
+  work.el("cfgSilent").addEventListener("change", () => phone.renderStay());
+  work.el("phoneConnectBtn").addEventListener("click", async (ev) => {
+    const input = work.el("phoneKey");
+    const res = await phone.act("connect", ev.currentTarget, { key: input.value });
+    if (res.ok) input.value = "";
+  });
+  work.el("phoneKey").addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault(); // Enter would save and close the settings
+    work.el("phoneConnectBtn").click();
+  });
+  work.el("phoneFatherBtn").addEventListener("click", (ev) => phone.act("open_father", ev.currentTarget));
+  work.el("phoneOpenBtn").addEventListener("click", (ev) => phone.act("open_bot", ev.currentTarget));
+  work.el("phoneCodeBtn").addEventListener("click", (ev) => phone.act("new_code", ev.currentTarget));
+  work.el("phoneForgetBtn").addEventListener("click", (ev) => phone.act("forget", ev.currentTarget));
+  work.el("phoneTestBtn").addEventListener("click", async (ev) => {
+    const res = await phone.act("test", ev.currentTarget);
+    showToast(t(res.ok ? "phone_tested" : "phone_not_tested"), res.ok ? "ok" : "error");
   });
 
   function applyStatus(status) {
@@ -963,6 +1117,7 @@
     el.cfgWorkspace.value = status.agy_workspace || "";
     el.cfgSafety.value = status.safety_mode || "confirm";
     work.showChoice(status);
+    phone.showChoice(status);
     el.cfgApiKeyHint.textContent = status.has_api_key
       ? t("key_configured", { masked: status.api_key_masked })
       : t("key_missing");
@@ -1805,6 +1960,8 @@
     el.cfgApiKey.type = "password";
     el.toggleKeyBtn.textContent = t("show");
     el.settingsModal.classList.add("open");
+    phone.render();
+    phone.follow();
     el.cfgApiKey.focus();
     apiFetch("/api/memory").then((data) => { el.cfgMemory.value = (data.notes || []).join("\n"); }).catch(() => {});
   }
@@ -2188,6 +2345,9 @@
         always_antigravity: work.el("cfgAlwaysAgy").checked,
         agy_model: work.el("cfgAgyModel").value,
         agy_effort: work.el("cfgAgyEffort").value,
+        silent_mode: work.el("cfgSilent").checked,
+        autostart: work.el("cfgAutostart").checked,
+        keep_awake: work.el("cfgAwake").checked,
         safety_mode: el.cfgSafety.value,
       };
       const apiKey = el.cfgApiKey.value.trim();

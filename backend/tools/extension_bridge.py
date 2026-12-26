@@ -22,6 +22,7 @@ class ChromeExtensionBridge:
         self._send_lock = asyncio.Lock()
         self.version = ""
         self._reloaded_from = ""
+        self._home: asyncio.AbstractEventLoop | None = None  # the connection belongs to this loop
 
     def is_connected(self) -> bool:
         return self._ws is not None
@@ -32,7 +33,7 @@ class ChromeExtensionBridge:
     async def handle_websocket(self, websocket: WebSocket) -> None:
         await websocket.accept()
         # Replace previous socket if extension reconnected
-        self._ws = websocket
+        self._ws, self._home = websocket, asyncio.get_running_loop()
         try:
             while True:
                 raw = await websocket.receive_text()
@@ -73,8 +74,10 @@ class ChromeExtensionBridge:
         if ws is None:
             return {"status": "extension_unavailable", "message": "LiveGravity Chrome Extension is not connected."}
 
-        req_id = uuid.uuid4().hex[:12]
         loop = asyncio.get_running_loop()
+        if self._home is not None and self._home is not loop and self._home.is_running():  # a job, from its own thread
+            return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(self.call(method, params, timeout), self._home))
+        req_id = uuid.uuid4().hex[:12]
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[req_id] = fut
 

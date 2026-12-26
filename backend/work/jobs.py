@@ -60,6 +60,7 @@ class Job:
     notes: list[str] = field(default_factory=list)
     steps: list[str] = field(default_factory=list)
     ended: float = 0.0
+    origin: str = ""  # "phone" when it was asked for from there
     over: threading.Event = field(default_factory=threading.Event)
 
     def shown(self, steps: int = 12) -> dict[str, Any]:
@@ -77,13 +78,14 @@ class Jobs:
         self._settings, self._banner = settings, banner
         self.jobs: dict[str, Job] = {}
         self.listeners: set[Callable[[dict[str, Any]], None]] = set()
+        self.watchers: set[Callable[[dict[str, Any]], None]] = set()  # they hear, and cannot answer
         self._lock = threading.Lock()
         self._questions: dict[str, tuple[threading.Event, list[Any]]] = {}
         self._news: list[dict[str, Any]] = []  # to be said aloud, at the first pause of the first conversation
 
     # ---------------------------------------------------------------- outside
 
-    def start(self, task: str, level: str = "complex", folder: str = "", safety_mode: str = "") -> dict[str, Any]:
+    def start(self, task: str, level: str = "complex", folder: str = "", safety_mode: str = "", origin: str = "") -> dict[str, Any]:
         text = " ".join((task or "").split())
         if len(text) < 8:
             raise ValueError("Describe the job: what to obtain, where, and how to know that it works.")
@@ -99,7 +101,7 @@ class Jobs:
                 return {"status": "busy", "error": f"{MAX_TOGETHER} jobs are already going on: stop one, or wait.", "jobs": [j.task[:80] for j in running]}
             if any(j.task == text for j in running):
                 return {"status": "not_repeated", "note": "This job is already going on."}
-            job = Job(f"job-{datetime.now():%Y%m%d-%H%M%S-%f}"[:-3], text, level if level in LEVELS else "complex", place)  # type: ignore[arg-type]
+            job = Job(f"job-{datetime.now():%Y%m%d-%H%M%S-%f}"[:-3], text, level if level in LEVELS else "complex", place, origin=origin)  # type: ignore[arg-type]
             self.jobs[job.id] = job
         place.mkdir(parents=True, exist_ok=True)
         threading.Thread(target=self._work, args=(job, settings, safety_mode or settings.safety_mode), daemon=True, name=job.id).start()
@@ -120,6 +122,11 @@ class Jobs:
                 if first["type"] != "job_question" or f"{first['job']}-question" in self._questions:
                     return [first]
         return []
+
+    def told(self, ident: str) -> None:
+        """The user has already had this news, on the phone: nobody has to say it aloud."""
+        with self._lock:
+            self._news = [n for n in self._news if n["job"] != ident]
 
     def _find(self, ident: str = "") -> Job:
         with self._lock:
@@ -181,7 +188,7 @@ class Jobs:
     # ---------------------------------------------------------------- inside
 
     def _say(self, event: dict[str, Any]) -> None:
-        for listener in list(self.listeners):
+        for listener in [*self.listeners, *self.watchers]:
             try:
                 listener(event)
             except Exception:
@@ -220,7 +227,7 @@ class Jobs:
         shown = " ".join(step.split())
 
         def show() -> None:
-            self._say({"type": "approval_request", "call_id": ident, "tool": "work_step", "args": {"command": shown, "job": job.task[:200]}, "seconds": ANSWER_SECONDS})
+            self._say({"type": "approval_request", "call_id": ident, "tool": "work_step", "args": {"command": shown, "job": job.task[:200]}, "seconds": ANSWER_SECONDS, "danger": effect == "danger"})
             if self._banner is not None:
                 from backend.tools import banner
 

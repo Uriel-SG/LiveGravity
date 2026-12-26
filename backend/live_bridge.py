@@ -14,7 +14,7 @@ from google.genai import types
 from backend import app_guides, assistant_tools, memory, reminders
 from backend.config import AUTO_MODEL, AppSettings, SafetyMode
 from backend.journal import Journal
-from backend.prompts import SYSTEM_INSTRUCTIONS
+from backend.prompts import REMOTE_INSTRUCTIONS, SYSTEM_INSTRUCTIONS
 from backend.tools import anchors, banner, browser_dom, desktop, grounding, office, pixels, recording, shell, skills, som, system, web, win32
 from backend.verification import (
     MAX_CORRECTIONS,
@@ -34,6 +34,7 @@ from backend.work import jobs, servers
 PREFIX_AUDIO = 0x01
 PREFIX_VIDEO = 0x02
 APPROVAL_TIMEOUT_SECONDS = 60.0
+REMOTE_APPROVAL_SECONDS = 300.0  # a phone may be in a pocket
 MAX_SEQUENCE_STEPS = 12
 SHELL_QUEUE_SECONDS = 4.0  # a slower command goes on by itself and lets the other tools work
 MAX_SCROLL_SCREENS = 20
@@ -84,6 +85,7 @@ UNQUEUED_TOOLS: set[str] = {
     "work_status",
     "work_stop",
     "work_answer",
+    "phone_send",
     "skill_list",
     "skill_read",
     "skill_save",
@@ -740,8 +742,25 @@ def build_tool_declarations() -> list[types.FunctionDeclaration]:
     ]
 
 
-def build_live_config(settings: AppSettings, resume_handle: str | None = None) -> types.LiveConnectConfig:
+PHONE_SEND = types.FunctionDeclaration(
+    name="phone_send",
+    description="Sends something to the user's own phone, in their private chat with LiveGravity on Telegram: a file, a picture of the screen, or a text. Use it when "
+    "they say 'send it to my phone', or 'on Telegram' without naming anybody. It never reaches other people: to write to somebody use the chat program.",
+    parameters=types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "text": types.Schema(type=types.Type.STRING, description="Text, or the caption of the file"),
+            "path": types.Schema(type=types.Type.STRING, description="Absolute path of the file, up to 50 MB"),
+            "screenshot": types.Schema(type=types.Type.BOOLEAN, description="true: the whole screen as it is now"),
+        },
+    ),
+)
+
+
+def build_live_config(settings: AppSettings, resume_handle: str | None = None, phone: bool = False, remote: bool = False) -> types.LiveConnectConfig:
     template = SYSTEM_INSTRUCTIONS.get(settings.language, SYSTEM_INSTRUCTIONS["en"])
+    if remote:
+        template = template.replace("{memory}", "{memory}\n\n" + REMOTE_INSTRUCTIONS.get(settings.language, REMOTE_INSTRUCTIONS["en"]))
     instruction = template.format(
         skills_index=skills.format_skills_index_for_prompt(),
         memory=memory.for_prompt(),
@@ -759,7 +778,7 @@ def build_live_config(settings: AppSettings, resume_handle: str | None = None) -
         ),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
-        tools=[types.Tool(function_declarations=build_tool_declarations())],
+        tools=[types.Tool(function_declarations=[*build_tool_declarations(), *([PHONE_SEND] if phone or remote else [])])],
         # Screen video fills the context in minutes: slide the window instead of ending the session,
         # and keep a handle so a dropped connection resumes the same conversation.
         context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
@@ -775,8 +794,14 @@ class LiveBridgeSession:
         approval_banner: banner.ApprovalBanner | None = None,
         journal: Journal | None = None,
         work: jobs.Jobs | None = None,
+        phone: Any = None,
+        remote: bool = False,
+        ui_lock: asyncio.Lock | None = None,
     ) -> None:
         self.journal = journal
+        self.phone = phone  # the user's Telegram, when there is one
+        self.remote = remote  # the user is writing from there: no page, no voice, nobody at the screen
+        self.heard_at = 0.0  # when the user last spoke here
         self.work = work or jobs.Jobs(lambda: settings, approval_banner)
         self.websocket = websocket
         self.approval_banner = approval_banner
@@ -789,7 +814,7 @@ class LiveBridgeSession:
         self._stopped = False
         self._client_send_lock = asyncio.Lock()
         self._ws_send_lock = asyncio.Lock()
-        self._ui_lock = asyncio.Lock()
+        self._ui_lock = ui_lock or asyncio.Lock()  # shared: there is one mouse, whoever is asking
         self._release_ui: dict[str, Callable[[], None]] = {}
         self._conversation = 0  # grows when Gemini starts from scratch: older calls no longer mean anything to it
         self._executing: set[str] = set()
@@ -1006,7 +1031,7 @@ class LiveBridgeSession:
                     danger=self._is_destructive(tool_name, args, resolved),
                     seconds=APPROVAL_TIMEOUT_SECONDS,
                 )
-            approved = await asyncio.wait_for(fut, timeout=APPROVAL_TIMEOUT_SECONDS)
+            approved = await asyncio.wait_for(fut, timeout=REMOTE_APPROVAL_SECONDS if self.remote else APPROVAL_TIMEOUT_SECONDS)
         except asyncio.TimeoutError:
             return False
         finally:
@@ -1280,6 +1305,8 @@ class LiveBridgeSession:
                 args.get("to_y", 0),
                 args.get("duration", 0.3),
             )
+        if name == "voice_message" and self.remote:
+            return {"status": "error", "error": "Nobody is at the PC to be heard: a voice message cannot be recorded from the phone. Offer to write it."}
         if name == "voice_message":
             return await self._voice_message(args, resolved or {})
         if name == "desktop_type_text":
@@ -1360,7 +1387,7 @@ class LiveBridgeSession:
                 append=bool(args.get("append", False)),
             )
         if name in assistant_tools.NAMES:
-            return await assistant_tools.run(name, args, self.settings)
+            return await assistant_tools.run(name, args, self.settings, quiet=self.remote)
         if name == "dom_navigate":
             return await browser_dom.dom_navigate(args.get("url", ""), port=self.settings.cdp_port)
         if name == "dom_list_tabs":
@@ -1400,14 +1427,18 @@ class LiveBridgeSession:
             return await self._run_sequence(args.get("steps", []))
         if name == "work_start":
             return await asyncio.to_thread(
-                self.work.start, str(args.get("task") or ""), str(args.get("level") or "complex"), str(args.get("folder") or ""), self.safety_mode
-            )
+                self.work.start, str(args.get("task") or ""), str(args.get("level") or "complex"), str(args.get("folder") or ""), self.safety_mode,
+                "phone" if self.remote else "",
+            )  # fmt: skip
         if name == "work_status":
             return self.work.state(str(args.get("job") or ""))
         if name == "work_stop":
             return self.work.stop(str(args.get("job") or ""))
         if name == "work_answer":
             return self.work.answer(str(args.get("answer") or ""))
+
+        if name == "phone_send" and self.phone is not None:
+            return await self.phone.send(str(args.get("text") or ""), str(args.get("path") or ""), bool(args.get("screenshot")))
 
         raise ValueError(f"Unknown tool '{name}'.")
 
@@ -2042,6 +2073,7 @@ class LiveBridgeSession:
                     input_tr = getattr(server_content, "input_transcription", None)
                     if input_tr and getattr(input_tr, "text", None):
                         self._nudges = 0
+                        self.heard_at = time.monotonic()
                         self._cancel_check()  # the user is speaking: listen instead of correcting
                         self.tracker.user_said(input_tr.text)
                         await self._ws_send_json(
@@ -2067,6 +2099,9 @@ class LiveBridgeSession:
                             text = getattr(part, "text", None)
                             if text:
                                 await self._ws_send_json({"type": "model_text", "text": text})
+
+                    if getattr(server_content, "generation_complete", False) and self.remote:
+                        await self._ws_send_json({"type": "generation_complete"})  # the end of the turn waits for the voice to be heard
 
                     if getattr(server_content, "turn_complete", False):
                         self._reconnects = 0
@@ -2146,6 +2181,7 @@ class LiveBridgeSession:
                 text = str(data.get("text", "")).strip()
                 if text:
                     self._nudges = 0
+                    self.heard_at = time.monotonic()
                     self._cancel_check()
                     self.tracker.turn_ended()
                     self.tracker.user_said(text)
@@ -2211,6 +2247,8 @@ class LiveBridgeSession:
             await asyncio.sleep(2.0)
             if self._session is None or self.active_tool_tasks or self.pending_approvals or self._turn_text or self._recording:
                 continue
+            if self.remote or (self.phone is not None and self.phone.takes_over()):
+                continue  # nobody is here to listen: the phone tells
             news = self.work.take_news()
             if news:
                 await self._tell_news(news[0])
@@ -2315,7 +2353,7 @@ class LiveBridgeSession:
             while not self._stopped:
                 error: BaseException | None = None
                 self._going_away = False
-                config = build_live_config(self.settings, self._resume_handle)
+                config = build_live_config(self.settings, self._resume_handle, phone=self.phone is not None and self.phone.connected, remote=self.remote)
                 try:
                     async with client.aio.live.connect(model=self._model, config=config) as session:
                         self._session = session

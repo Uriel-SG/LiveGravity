@@ -220,6 +220,20 @@ def is_session_locked() -> bool:
     return False
 
 
+def idle_seconds() -> float:
+    """Since the last movement of the mouse or key pressed, by anybody."""
+    if not IS_WINDOWS:
+        return 0.0
+
+    class LastInput(ctypes.Structure):
+        _fields_ = [("size", wintypes.UINT), ("time", wintypes.DWORD)]
+
+    last = LastInput(ctypes.sizeof(LastInput), 0)
+    if not _user32.GetLastInputInfo(ctypes.byref(last)):
+        return 0.0
+    return ((int(_kernel32.GetTickCount()) - int(last.time)) & 0xFFFFFFFF) / 1000
+
+
 def lock_workstation() -> bool:
     """Win+L cannot be simulated: Windows ignores it when it comes from a program. This is its own function for that."""
     if not IS_WINDOWS or not _user32.LockWorkStation():

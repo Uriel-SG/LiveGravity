@@ -65,7 +65,11 @@ bdist_msi = {
     "install_icon": ICON,
     "launch_on_finish": True,
     "summary_data": {"author": "Uriel-SG", "comments": "Open-source voice assistant for Windows", "keywords": "assistant, voice, Gemini"},
-    "data": {"Shortcut": [shortcut("StartMenuShortcut", "ProgramMenuFolder"), shortcut("DesktopShortcut", "DesktopFolder")]},
+    "data": {
+        "Shortcut": [shortcut("StartMenuShortcut", "ProgramMenuFolder"), shortcut("DesktopShortcut", "DesktopFolder")],
+        # Made by the program when the user asks it to start with Windows: it goes away with the program (2 = on removal)
+        "RemoveFile": [("StartWithWindows", "TARGETDIR", "LIVEGR~1.LNK|LiveGravity.lnk", "StartupFolder", 2)],
+    },
 }
 
 setup(

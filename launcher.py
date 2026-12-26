@@ -1,6 +1,7 @@
 """LiveGravity as an ordinary program: starts the local server without a console and shows the page in its own window.
 
-Closing the window ends everything. Starting it twice brings back the window already open.
+Closing the window ends everything, unless the silent mode is on: then an icon stays near the clock. Starting the program twice
+brings back the window already open.
 """
 
 from __future__ import annotations
@@ -72,6 +73,28 @@ def _open_window(port: int, profile: Path) -> subprocess.Popen[bytes] | None:
     return subprocess.Popen([exe, *options])
 
 
+def _our_window() -> int:
+    from backend.tools import win32
+
+    return next((w["hwnd"] for w in win32.app_windows() if win32.is_console_window(w["hwnd"])), 0)
+
+
+def _show_window(port: int, profile: Path) -> subprocess.Popen[bytes] | None:
+    """The one already open, or a new one: in front in both cases, although it is not the user who starts it directly."""
+    from backend.tools import win32
+
+    shown, window = _our_window(), None
+    if not shown:
+        window = _open_window(port, profile)
+        deadline = time.monotonic() + 8
+        while not shown and time.monotonic() < deadline:
+            time.sleep(0.2)
+            shown = _our_window()
+    if shown:
+        win32.force_foreground(shown)
+    return window
+
+
 def _close_window(window: subprocess.Popen[bytes]) -> None:
     """As if the user had closed it, so that the browser keeps the microphone permission and does not report a crash."""
     import ctypes
@@ -113,6 +136,85 @@ def _keep_program_folder_clean() -> None:
     comtypes.gen.__path__.insert(0, str(folder))
 
 
+def _ask_running_copy(port: int, profile: Path) -> None:
+    """Another copy is already there: it opens its window, and we give it the right to come in front."""
+    import ctypes
+
+    import httpx
+
+    ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)
+    try:
+        if httpx.post(f"http://{HOST}:{port}/api/window/open", timeout=4, trust_env=False).json().get("managed"):
+            time.sleep(3)  # the right ends with us
+            return
+    except (httpx.HTTPError, ValueError):
+        pass
+    _show_window(port, profile)
+
+
+def _icon() -> None:
+    """Creates the icon near the clock. Whether it is shown depends on the settings."""
+    import ctypes
+
+    from backend import presence, updates
+    from backend.config import load_settings
+    from backend.main import app
+    from backend.tray import Tray
+
+    def italian() -> bool:
+        return load_settings().language == "it"
+
+    def leave(ask: bool) -> None:
+        jobs = app.state.jobs.running()
+        if ask and jobs:
+            question = "C'è un lavoro in corso: uscendo si ferma. Uscire lo stesso?" if italian() else "A job is in progress and would stop. Quit anyway?"
+            if ctypes.windll.user32.MessageBoxW(None, question, "LiveGravity", 0x4 | 0x20 | 0x10000 | 0x100) != 6:  # yes/no, no is the default
+                return
+        updates.quit_now.set()
+
+    def state() -> str:
+        phone, jobs, it = app.state.phone.state, app.state.jobs.running(), italian()
+        names = {
+            "connected": ("Telegram: collegato", "Telegram: connected"), "offline": ("Telegram: senza rete", "Telegram: no network"),
+            "refused": ("Telegram: chiave rifiutata", "Telegram: key refused"), "conflict": ("Telegram: bot usato altrove", "Telegram: bot in use elsewhere"),
+            "pairing": ("Telegram: da collegare", "Telegram: to be connected"),
+        }  # fmt: skip
+        lines = [names[phone][0 if it else 1]] if phone in names else []
+        lines.append((f"Lavori in corso: {jobs}" if it else f"Jobs in progress: {jobs}") if jobs else ("In attesa" if it else "Waiting"))
+        return "\n".join(lines)
+
+    presence.managed = True
+    presence.tray = Tray(presence.open_window.set, leave, lambda: load_settings().language, state)
+
+
+def _stay(window: subprocess.Popen[bytes] | None, port: int, profile: Path, worker: threading.Thread, background: bool) -> subprocess.Popen[bytes] | None:
+    """Until the user has finished. Returns the window still open, if there is one."""
+    from backend import presence, updates
+    from backend.config import load_settings
+
+    in_a_tab = window is None and not background  # in the default browser there is no window to wait for: the server lives until Windows closes it
+    while worker.is_alive() and not updates.quit_now.wait(0.4):
+        if presence.open_window.is_set():
+            presence.open_window.clear()
+            window = _show_window(port, profile) or window
+            continue
+        if in_a_tab or (window is not None and window.poll() is None):
+            continue
+        if presence.silent and presence.tray.visible:
+            if window is not None and presence.first_time("tray"):
+                italian = load_settings().language == "it"
+                presence.tray.notify(
+                    "LiveGravity resta attivo" if italian else "LiveGravity is still running",
+                    "Lo trovi qui, vicino all'orologio. Per chiuderlo del tutto: tasto destro, Esci." if italian else "It is here, near the clock. To close it completely: right click, Quit.",
+                )
+            window = None
+            continue
+        if _our_window():  # opened again by the browser itself, which gave us no process to follow
+            continue
+        break
+    return window
+
+
 def main() -> None:
     _keep_program_folder_clean()
     if len(sys.argv) > 2 and sys.argv[1] == "--module":  # helper processes, such as the approval banner
@@ -126,14 +228,10 @@ def main() -> None:
     settings = load_settings()
     profile = DATA_DIR / "window"
     running = _answers(settings.port)
+    background = "--background" in sys.argv[1:] and settings.silent_mode
     if running == "ours":
-        from backend.tools import win32
-
-        shown = next((w["hwnd"] for w in win32.app_windows() if win32.is_console_window(w["hwnd"])), 0)
-        if shown:
-            win32.force_foreground(shown)
-        else:
-            _open_window(settings.port, profile)
+        if not background:
+            _ask_running_copy(settings.port, profile)
         return
     if running == "other":
         italian = settings.language == "it"
@@ -151,6 +249,7 @@ def main() -> None:
 
     from backend.main import app
 
+    _icon()
     server = uvicorn.Server(
         uvicorn.Config(app, host=HOST, port=settings.port, log_config=None, timeout_graceful_shutdown=3)
     )
@@ -163,14 +262,14 @@ def main() -> None:
         _tell("LiveGravity non è riuscito ad avviarsi: vedi logs/server.log." if settings.language == "it" else "LiveGravity could not start: see logs/server.log.")
         return
 
-    from backend import updates
+    from backend import presence
 
-    window = _open_window(settings.port, profile)
-    # Opened as a tab of the default browser there is no window to wait for: the server lives until Windows closes it
-    while (window.poll() is None if window else worker.is_alive()) and not updates.quit_now.wait(0.4):
-        pass
+    presence.apply(settings)
+    window = None if background else _open_window(settings.port, profile)
+    window = _stay(window, settings.port, profile, worker, background)
     if window and window.poll() is None:
         _close_window(window)
+    presence.tray.hide()
     server.should_exit = True
     worker.join(timeout=8)
     os._exit(0)  # a tool still running in a thread must not keep the program alive without a window

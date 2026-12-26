@@ -120,9 +120,19 @@ def _work() -> str:
     return f"commands work, Antigravity {'found' if find_agy_path() else 'not installed'}"
 
 
+def _tray() -> str:
+    from backend.tray import Tray
+
+    icon = Tray(lambda: None, lambda _ask: None, lambda: "en", lambda: "Self test")
+    assert icon.show(), "the icon did not appear"
+    icon.hide()
+    assert not icon.visible
+    return "icon shown and removed"
+
+
 CHECKS: dict[str, Callable[[], str]] = {
     "text recognition": _ocr, "window controls": _controls, "screen": _screen, "installed apps": _apps, "volume": _volume,
-    "file search": _files, "approval banner": _banner, "Office": _office, "page and voices": _page, "background jobs": _work, "Gemini configuration": _gemini,
+    "file search": _files, "approval banner": _banner, "Office": _office, "page and voices": _page, "background jobs": _work, "silent mode": _tray, "Gemini configuration": _gemini,
 }  # fmt: skip
 
 

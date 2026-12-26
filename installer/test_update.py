@@ -7,6 +7,7 @@ It installs and removes LiveGravity, so it refuses to run on a computer where so
 
 from __future__ import annotations
 
+import ctypes
 import functools
 import hashlib
 import json
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from ctypes import wintypes
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -46,6 +48,75 @@ def wait(what: str, condition: Any, seconds: float) -> Any:
     for log in (DATA / "logs" / "server.log", DATA / "cache" / "updates" / "result.json"):
         print(f"--- {log.name}\n{log.read_text(encoding='utf-8')[-3000:] if log.exists() else 'missing'}")
     raise SystemExit(f"FAILED: {what}")
+
+
+def windows(title: str) -> list[int]:
+    """Visible or not, by the end of their title."""
+    user, found = ctypes.WinDLL("user32"), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd: int, _: int) -> bool:
+        text = ctypes.create_unicode_buffer(200)
+        user.GetWindowTextW(wintypes.HWND(hwnd), text, 200)
+        if text.value == title or (text.value.startswith(title) and user.IsWindowVisible(wintypes.HWND(hwnd))):
+            found.append(hwnd)
+        return True
+
+    user.EnumWindows(each, 0)
+    return found
+
+
+def post(hwnd: int, message: int, first: int = 0, second: int = 0) -> None:
+    ctypes.WinDLL("user32").PostMessageW(wintypes.HWND(hwnd), message, wintypes.WPARAM(first), wintypes.LPARAM(second))
+
+
+def close_page() -> None:
+    for hwnd in windows("LiveGravity"):
+        post(hwnd, 0x0010)  # WM_CLOSE
+
+
+def silent_mode() -> None:
+    """The window goes and comes back, the program stays. Then, without the silent mode, both go together."""
+    link = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "LiveGravity.lnk"
+    ours = lambda: [h for h in windows("LiveGravity") if h not in windows("LiveGravityTray")]  # noqa: E731
+    wait("the window is there", ours, 40)
+    assert not link.exists() and not windows("LiveGravityTray")
+    on = httpx.post(APP + "/api/config", json={"silent_mode": True, "autostart": True}, timeout=60, trust_env=False).json()
+    assert on["silent_mode"] and on["can_stay"], on
+    wait("the icon near the clock", lambda: windows("LiveGravityTray"), 10)
+    assert b"-\0-\0b\0a\0c\0k" in link.read_bytes(), "it does not start with Windows"
+    close_page()
+    wait("the window closes", lambda: not ours(), 20)
+    time.sleep(5)
+    assert ask("/api/status")["silent_mode"], "it did not stay"
+    tray = windows("LiveGravityTray")[0]
+    post(tray, 0x8001, 0, 0x0202)  # a click on the icon
+    wait("a click on the icon brings the window back", ours, 30)
+    close_page()
+    wait("the window closes again", lambda: not ours(), 20)
+    subprocess.run([str(PROGRAM)], timeout=40, check=True)
+    wait("a second start brings the window back", ours, 30)
+    post(tray, 0x8001, 0, 0x0205)  # right button
+    menu = wait("the menu opens", lambda: ctypes.WinDLL("user32").FindWindowW("#32768", None), 10)
+    from PIL import ImageGrab
+
+    ImageGrab.grab().save("silent-mode.png")
+    post(menu, 0x0100, 0x1B)  # Esc
+    post(tray, 0x001F)  # WM_CANCELMODE
+    time.sleep(1)
+    httpx.post(APP + "/api/config", json={"silent_mode": False}, timeout=60, trust_env=False)
+    wait("no icon any more", lambda: not windows("LiveGravityTray"), 10)
+    assert not link.exists(), "it would still start with Windows"
+    close_page()
+
+    def gone() -> bool:
+        try:
+            ask("/api/status")
+        except httpx.HTTPError:
+            return True
+        return False
+
+    wait("without the silent mode the program ends with its window", gone, 30)
 
 
 def main() -> None:
@@ -91,9 +162,19 @@ def main() -> None:
     assert told["ok"], told
     print("result:", told)
 
+    silent_mode()
+    with (DATA / ".env").open("a", encoding="utf-8") as file:
+        file.write("\nSILENT_MODE=on\nAUTOSTART=on\n")
+    subprocess.Popen([str(PROGRAM), "--background"])
+    wait("it starts without a window", lambda: ask("/api/status")["silent_mode"] and windows("LiveGravityTray"), 60)
+    link = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "LiveGravity.lnk"
+    wait("it will start with Windows", link.exists, 30)
+    assert not windows("LiveGravity"), "the window opened by itself"
+
     subprocess.run(["taskkill", "/f", "/im", "LiveGravity.exe"], check=False)
     subprocess.run(["msiexec", "/x", str(new), "/qn", "/norestart"], check=True)
     assert not PROGRAM.exists() and (DATA / ".env").exists(), "removal must take the program and leave the data"
+    assert not link.exists(), "removal must also take away the start with Windows"
     print("ALL OK")
 
 

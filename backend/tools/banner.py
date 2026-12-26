@@ -83,7 +83,7 @@ def _step(step: Any, words: dict[str, str]) -> str:
     return words["type"].format(value) if value else action
 
 
-def describe(name: str, args: dict[str, Any], resolved: dict[str, Any] | None, language: str) -> str:
+def describe(name: str, args: dict[str, Any], resolved: dict[str, Any] | None, language: str, limit: int = MAX_TEXT) -> str:
     """What is about to happen, in the user's words instead of a tool name and its JSON."""
     w = _IT if language == "it" else _EN
     enter = w["enter"] if args.get("press_enter") else ""
@@ -132,7 +132,7 @@ def describe(name: str, args: dict[str, Any], resolved: dict[str, Any] | None, l
     else:
         text = f"{name} {json.dumps(args, ensure_ascii=False)}"
     text = " ".join(text.split())
-    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + w["cut"]
+    return text if len(text) <= limit else text[:limit] + (w["cut"] if limit == MAX_TEXT else "…")
 
 
 class ApprovalBanner:

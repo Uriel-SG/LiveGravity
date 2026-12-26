@@ -995,6 +995,33 @@ body {
   outline-offset: 2px;
 }
 
+.switch:disabled,
+.switch:disabled + span {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.phone-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  line-height: 1.7;
+}
+
+.phone-code {
+  font-size: 24px;
+  letter-spacing: 0.12em;
+}
+
+.phone-state .field-hint {
+  flex: 1;
+}
+
+#phonePair .field-row {
+  margin-top: 6px;
+  align-items: center;
+  gap: 14px;
+}
+
 .server-rows {
   display: flex;
   flex-direction: column;

@@ -318,6 +318,52 @@
           </div>
           </fieldset>
 
+          <fieldset class="group">
+            <legend data-i18n="phone_title">From your phone, with Telegram</legend>
+            <span class="field-hint" data-i18n="phone_hint"></span>
+            <div id="phoneNew">
+              <ol class="phone-steps">
+                <li><span data-i18n-html="phone_step1"></span> <button id="phoneFatherBtn" class="btn btn-xs" type="button" data-i18n="phone_open_father"></button></li>
+                <li data-i18n="phone_step2"></li>
+              </ol>
+              <div class="field-row">
+                <input id="phoneKey" class="input mono" type="password" autocomplete="off" spellcheck="false" data-i18n-placeholder="phone_key_ph" />
+                <button id="phoneConnectBtn" class="btn btn-xs" type="button" data-i18n="phone_connect"></button>
+              </div>
+            </div>
+            <div id="phonePair" hidden>
+              <span data-i18n="phone_pair"></span>
+              <div class="field-row">
+                <strong id="phoneCode" class="phone-code mono tabular"></strong>
+                <button id="phoneOpenBtn" class="btn btn-xs btn-accent" type="button"></button>
+              </div>
+            </div>
+            <div class="field-row phone-state">
+              <span id="phoneState" class="field-hint" role="status"></span>
+              <button id="phoneCodeBtn" class="btn btn-xs" type="button" data-i18n="phone_new_code" hidden></button>
+              <button id="phoneTestBtn" class="btn btn-xs" type="button" data-i18n="phone_test" hidden></button>
+              <button id="phoneForgetBtn" class="btn btn-xs" type="button" data-i18n="phone_forget" hidden></button>
+            </div>
+          </fieldset>
+
+          <fieldset id="stayGroup" class="group">
+            <legend data-i18n="stay_title">Silent mode</legend>
+            <label class="switch-row" for="cfgSilent">
+              <input id="cfgSilent" class="switch" type="checkbox" role="switch" />
+              <span data-i18n="stay_silent"></span>
+            </label>
+            <span class="field-hint" data-i18n="stay_silent_hint"></span>
+            <label class="switch-row" for="cfgAutostart">
+              <input id="cfgAutostart" class="switch" type="checkbox" role="switch" />
+              <span data-i18n="stay_autostart"></span>
+            </label>
+            <label class="switch-row" for="cfgAwake">
+              <input id="cfgAwake" class="switch" type="checkbox" role="switch" />
+              <span data-i18n="stay_awake"></span>
+            </label>
+            <span class="field-hint" data-i18n="stay_awake_hint"></span>
+          </fieldset>
+
           <div class="field">
             <label for="cfgSafety" data-i18n="lbl_safety">Default Safety Mode</label>
             <select id="cfgSafety" class="select-inline" style="height:32px;width:100%;">

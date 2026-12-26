@@ -229,7 +229,8 @@ def _remind(args: dict[str, Any], language: str) -> dict[str, Any]:
     return reminders.add(str(args.get("text") or ""), str(args.get("at") or ""), float(args.get("minutes") or 0), language)
 
 
-async def run(name: str, args: dict[str, Any], settings: AppSettings) -> dict[str, Any]:
+async def run(name: str, args: dict[str, Any], settings: AppSettings, quiet: bool = False) -> dict[str, Any]:
+    """`quiet`: the user is not in front of the screen, so nothing is opened only to look something up."""
     clean = {k: v for k, v in args.items() if v is not None}
     in_thread: dict[str, Callable[[], dict[str, Any]]] = {
         "file_search": lambda: files.file_search(**clean),
@@ -247,7 +248,7 @@ async def run(name: str, args: dict[str, Any], settings: AppSettings) -> dict[st
     direct: dict[str, Callable[[], Awaitable[dict[str, Any]]]] = {
         "dom_read_page": lambda: web.browser_dom.dom_read_page(int(clean.get("start") or 0), str(clean.get("filter_text") or ""), settings.cdp_port),
         "web_search": lambda: web.web_search(
-            str(clean.get("query") or ""), settings.gemini_api_key, settings.gemini_grounding_model, settings.language, settings.cdp_port
+            str(clean.get("query") or ""), settings.gemini_api_key, settings.gemini_grounding_model, settings.language, settings.cdp_port, quiet
         ),
         "open_draft": lambda: web.open_draft(language=settings.language, port=settings.cdp_port, **clean),
     }

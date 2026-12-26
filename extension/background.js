@@ -127,6 +127,33 @@ async function waitForLoad(tabId, timeoutMs = 9000) {
   return chrome.tabs.get(tabId);
 }
 
+// Reads a page without the user noticing: a tab behind the others, closed at once. For searches made while they do something else.
+async function readQuietly(url, maxChars) {
+  if (!/^https:\/\//.test(url)) return { status: "error", error: "Only https addresses." };
+  let tab;
+  let windowId = 0; // only when Chrome had no window at all
+  try {
+    tab = await chrome.tabs.create({ url, active: false });
+  } catch (_) {
+    const opened = await chrome.windows.create({ url, state: "minimized" });
+    windowId = opened.id;
+    [tab] = opened.tabs;
+  }
+  try {
+    await waitForLoad(tab.id);
+    await new Promise((r) => setTimeout(r, 400));
+    const [read] = await runAgent(tab.id, "read", [0, maxChars, "", false], 0);
+    const [links] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => [...document.querySelectorAll("a:has(h3), h2 a")].slice(0, 12).map((a) => ({ title: a.innerText.split("\n")[0].slice(0, 120), url: a.href })),
+    });
+    return { ...(read?.result || { status: "error", error: "No readable text." }), links: links?.result || [], source: "chrome_extension" };
+  } finally {
+    if (windowId) await chrome.windows.remove(windowId).catch(() => {});
+    else await chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
 // Runs a page agent function in one frame (or all of them) and returns [{frameId, result}].
 async function runAgent(tabId, method, args, frameId = null) {
   const target = frameId === null ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
@@ -251,6 +278,8 @@ async function handleCommand(method, params) {
     await chrome.windows.update(chosen.windowId, { focused: true });
     return { status: "ok", source: "chrome_extension", tab_id: chosen.id, title: chosen.title, url: chosen.url };
   }
+
+  if (method === "read_quietly") return readQuietly(String(params.url || ""), Number(params.max_chars || 6000));
 
   if (method === "dom_navigate") {
     let url = String(params.url || "").trim();

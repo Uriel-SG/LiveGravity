@@ -365,7 +365,7 @@ class Worker:
     def _search(self, query: str) -> dict[str, Any]:
         from backend.tools import web
 
-        return asyncio.run(web.web_search(query, self._api_key, LIGHT_MODELS[0], self.language))
+        return asyncio.run(web.web_search(query, self._api_key, LIGHT_MODELS[0], self.language, quiet=True))
 
 
 def read_page(url: str) -> dict[str, Any]:
