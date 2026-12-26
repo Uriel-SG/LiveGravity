@@ -74,6 +74,7 @@ TOOLS = [
     _tool("read_web_page", "Reads the text of a public web page, such as documentation.", ["url"], url=("str", "")),
     _tool("ask_user", "Asks the user one question and waits for the answer. Only for what you cannot find out by yourself and would change the result.", ["question"], question=("str", "")),
 ]  # fmt: skip
+CALENDAR = _tool("read_calendar", "Reads the user's appointments. Reading only.", [], start=("str", "First day, 2026-03-31; empty: today"), days=("int", "How many days, default 1"))
 HAND_OVER = _tool("hand_over", "Passes the job to a stronger model. Use it as soon as you see that the job is long, unclear, or you are going round in circles.", ["reason"], reason=("str", "What is done and what is missing"))
 
 INSTRUCTIONS = """You do technical work on the user's computer and servers, by yourself, with tools. Nobody is watching the steps: the user gets only your last message.
@@ -107,11 +108,11 @@ class Worker:
 
     def __init__(
         self, api_key: str, task: str, folder: Path, language: str, over: threading.Event, tell: Tell, ask: Ask, question: Callable[[str], str],
-        safety_mode: str = "smart", history: str = "", client: Any = None,
+        safety_mode: str = "smart", history: str = "", client: Any = None, calendars: list[str] | None = None,
     ) -> None:  # fmt: skip
         self.task, self.folder, self.language, self.over = task, folder, language, over
         self.tell, self.ask, self.question = tell, ask, question
-        self.safety_mode, self.history = safety_mode, history
+        self.safety_mode, self.history, self.calendars = safety_mode, history, calendars or []
         self.desk = Desk(folder, over)
         self.diary: list[str] = []  # one line for each step, to hand the job over to someone else
         self.requests = 0
@@ -132,7 +133,7 @@ class Worker:
         )  # fmt: skip
         return types.GenerateContentConfig(
             system_instruction=text,
-            tools=[types.Tool(function_declarations=[*TOOLS, *([HAND_OVER] if light else [])])],
+            tools=[types.Tool(function_declarations=[*TOOLS, *([CALENDAR] if self.calendars else []), *([HAND_OVER] if light else [])])],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             temperature=0.2,
         )
@@ -283,7 +284,7 @@ class Worker:
             return f"read: {path}", "danger" if rules.is_secret(path) else "read"
         if name == "command_input":
             return f"{args.get('id')} ← {args.get('text')}", "change"
-        return f"{name}: {args.get('path') or args.get('query') or args.get('url') or args.get('question') or args.get('id') or ''}", "read"
+        return f"{name}: {args.get('path') or args.get('query') or args.get('url') or args.get('question') or args.get('id') or args.get('start') or ''}", "read"
 
     @staticmethod
     def _is_ours(path: str) -> bool:
@@ -318,6 +319,10 @@ class Worker:
             return {"status": "ok", "folder": str(place), "entries": [p.name + ("/" if p.is_dir() else "") for p in entries[:300]], "count": len(entries)}
         if name == "web_search":
             return self._search(str(args.get("query") or ""))
+        if name == "read_calendar":
+            from backend.plans import calendars
+
+            return calendars.for_model(self.calendars, str(args.get("start") or ""), int(args.get("days") or 1), self.language)
         if name == "read_web_page":
             return read_page(str(args.get("url") or ""))
         if name == "ask_user":

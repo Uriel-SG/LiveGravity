@@ -25,7 +25,7 @@ _IT = {
     "send": "Inviare «{}»", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: diapositiva {}", "replace": "Sostituire il file «{}»",
     "meet": "Avviare subito una videochiamata", "draft": "Aprire una bozza: {}", "arrange": "Disporre la finestra «{}»",
     "system": "Impostazioni di Windows: {}", "remember": "Ricordare: {}", "forget": "Dimenticare: {}",
-    "office": "Usare il comando di Office «{}»", "steps": "Eseguire {} passaggi: {}", "cut": "… (testo completo nella pagina)",
+    "office": "Usare il comando di Office «{}»", "steps": "Eseguire {} passaggi: {}", "plan": "Farlo da solo, {}: {}", "cut": "… (testo completo nella pagina)",
 }  # fmt: skip
 _EN = {
     "title": "LiveGravity needs your approval", "yes": "Yes, go ahead", "no": "No", "where": "Window: {}",
@@ -38,7 +38,7 @@ _EN = {
     "send": "Send “{}”", "excel": "Excel, {}: {}", "slides": "PowerPoint, {}: slide {}", "replace": "Replace the file “{}”",
     "meet": "Start a video call now", "draft": "Open a draft: {}", "arrange": "Arrange the window “{}”",
     "system": "Windows settings: {}", "remember": "Remember: {}", "forget": "Forget: {}",
-    "office": "Use the Office command “{}”", "steps": "Perform {} steps: {}", "cut": "… (full text in the page)",
+    "office": "Use the Office command “{}”", "steps": "Perform {} steps: {}", "plan": "Do it by itself, {}: {}", "cut": "… (full text in the page)",
 }  # fmt: skip
 _SIMPLE = {
     "shell_run": ("shell", "command"), "work_start": ("agent", "task"), "skill_save": ("skill", "name"),
@@ -124,6 +124,10 @@ def describe(name: str, args: dict[str, Any], resolved: dict[str, Any] | None, l
         text = w["meet"] if args.get("kind") == "meet_now" else w["draft"].format(args.get("subject") or args.get("to") or args.get("kind", ""))
     elif name == "memory_update":
         text = w["forget" if args.get("action") == "forget" else "remember"].format(args.get("note", ""))
+    elif name == "schedule":
+        from backend.plans import store
+
+        text = w["plan"].format(store.spoken_request(args, language), args.get("text") or args.get("what") or args.get("which") or args.get("action", ""))
     elif name == "voice_message" and not args.get("text"):
         text = w["voice"].split(":")[0]
     elif name in _SIMPLE:

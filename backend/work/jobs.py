@@ -60,7 +60,7 @@ class Job:
     notes: list[str] = field(default_factory=list)
     steps: list[str] = field(default_factory=list)
     ended: float = 0.0
-    origin: str = ""  # "phone" when it was asked for from there
+    origin: str = ""  # "phone" when it was asked for from there, "plan:..." when its time had come
     over: threading.Event = field(default_factory=threading.Event)
 
     def shown(self, steps: int = 12) -> dict[str, Any]:
@@ -122,6 +122,14 @@ class Jobs:
                 if first["type"] != "job_question" or f"{first['job']}-question" in self._questions:
                     return [first]
         return []
+
+    def add_news(self, news: dict[str, Any]) -> None:
+        with self._lock:
+            self._news = [*self._news, news][-20:]
+
+    def settings(self) -> AppSettings:
+        """As they are now: a conversation keeps the ones it began with."""
+        return self._settings()
 
     def told(self, ident: str) -> None:
         """The user has already had this news, on the phone: nobody has to say it aloud."""
@@ -287,6 +295,7 @@ class Jobs:
                     worker = flash.Worker(
                         settings.gemini_api_key, job.task, job.folder, settings.language, job.over, lambda s: self._tell(job, s),
                         lambda s, e: self._ask(job, s, e), lambda q: self._question(job, q), safety_mode, history,
+                        calendars=[] if job.origin.endswith(":report") else settings.calendar_addresses,  # there the appointments never pass through a model
                     )  # fmt: skip
                 try:
                     report = worker.run() if who == "antigravity" else worker.run(who == "light")
@@ -317,8 +326,8 @@ class Jobs:
         self._keep(job)
         duration = round((time.time() - job.started) * 1000)
         self._event(job, {"done": "completed", "stopped": "cancelled"}.get(status, "error"), duration_ms=duration, result=job.shown())
-        ended = {"type": "job_ended", "job": job.id, "task": job.task, "status": status, "report": report, "notes": job.notes}
-        if status != "stopped":  # who stopped it already knows
+        ended = {"type": "job_ended", "job": job.id, "task": job.task, "status": status, "report": report, "notes": job.notes, "origin": job.origin}
+        if status != "stopped" and not job.origin.startswith("plan:"):  # who stopped it already knows, and a plan has its own way to tell
             self._news.append(ended)
         self._say(ended)
         job.ended = time.time()

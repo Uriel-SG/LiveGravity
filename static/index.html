@@ -346,6 +346,67 @@
             </div>
           </fieldset>
 
+          <fieldset class="group">
+            <legend data-i18n="plan_title">Scheduled</legend>
+            <span class="field-hint" data-i18n="plan_hint"></span>
+            <ul id="planRows" class="plan-rows"></ul>
+            <div class="plan-new">
+              <select id="planWhat" class="select-inline" data-i18n-label="plan_what">
+                <option value="report" data-i18n="plan_report"></option>
+                <option value="reminder" data-i18n="plan_reminder"></option>
+                <option value="job" data-i18n="plan_job"></option>
+              </select>
+              <select id="planDays" class="select-inline" data-i18n-label="plan_days"></select>
+              <input id="planTime" class="input mono" type="time" value="08:00" data-i18n-label="plan_time" />
+              <select id="planDeliver" class="select-inline" data-i18n-label="plan_deliver">
+                <option value="" data-i18n="plan_way_auto"></option>
+                <option value="telegram" data-i18n="plan_way_telegram"></option>
+                <option value="email" data-i18n="plan_way_email"></option>
+                <option value="telegram,email" data-i18n="plan_way_both"></option>
+                <option value="here" data-i18n="plan_way_here"></option>
+              </select>
+              <input id="planText" class="input" type="text" autocomplete="off" data-i18n-label="plan_text" />
+              <button id="planAddBtn" class="btn btn-xs btn-accent" type="button" data-i18n="plan_add"></button>
+            </div>
+            <span id="planSaid" class="field-hint" role="status"></span>
+
+            <details id="calBox" class="plan-more">
+              <summary><span data-i18n="cal_title"></span> <span id="calCount" class="field-hint"></span></summary>
+              <span class="field-hint" data-i18n="cal_hint"></span>
+              <ol class="phone-steps">
+                <li><span data-i18n-html="cal_step1"></span> <button id="calGoogleBtn" class="btn btn-xs" type="button" data-i18n="cal_open_google"></button></li>
+                <li data-i18n-html="cal_step2"></li>
+              </ol>
+              <ul id="calRows" class="plan-rows"></ul>
+              <div class="field-row">
+                <input id="calAddress" class="input mono" type="password" autocomplete="off" spellcheck="false" data-i18n-placeholder="cal_ph" data-i18n-label="cal_ph" />
+                <button id="calAddBtn" class="btn btn-xs" type="button" data-i18n="phone_connect"></button>
+              </div>
+              <span id="calSaid" class="field-hint" role="status"></span>
+            </details>
+
+            <details id="mailBox" class="plan-more">
+              <summary><span data-i18n="mail_title"></span> <span id="mailState" class="field-hint"></span></summary>
+              <span class="field-hint" data-i18n="mail_hint"></span>
+              <div class="mail-form">
+                <input id="mailAddress" class="input" type="email" autocomplete="off" spellcheck="false" data-i18n-placeholder="mail_address_ph" data-i18n-label="mail_address_ph" />
+                <input id="mailPassword" class="input mono" type="password" autocomplete="new-password" data-i18n-placeholder="mail_password_ph" data-i18n-label="mail_password_ph" />
+                <input id="mailServer" class="input mono" type="text" list="mailServers" autocomplete="off" spellcheck="false" data-i18n-placeholder="mail_server_ph" data-i18n-label="mail_server_ph" />
+                <datalist id="mailServers">
+                  <option value="smtp.gmail.com">Gmail, Google Workspace</option>
+                  <option value="smtp.mail.me.com">iCloud</option>
+                  <option value="smtp.mail.yahoo.com">Yahoo</option>
+                  <option value="smtps.aruba.it:465">Aruba</option>
+                  <option value="smtp.libero.it:465">Libero</option>
+                </datalist>
+                <button id="mailSaveBtn" class="btn btn-xs" type="button" data-i18n="mail_save"></button>
+                <button id="mailForgetBtn" class="btn btn-xs" type="button" data-i18n="phone_forget" hidden></button>
+              </div>
+              <span class="field-hint"><span data-i18n="mail_google"></span> <button id="mailGoogleBtn" class="btn btn-xs" type="button" data-i18n="mail_open_google"></button></span>
+              <span id="mailSaid" class="field-hint" role="status"></span>
+            </details>
+          </fieldset>
+
           <fieldset id="stayGroup" class="group">
             <legend data-i18n="stay_title">Silent mode</legend>
             <label class="switch-row" for="cfgSilent">

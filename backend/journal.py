@@ -44,7 +44,7 @@ def clean(data: Any, depth: int = 0) -> Any:
         items = [clean(v, depth + 1) for v in data[:MAX_ITEMS]]
         return [*items, f"... {len(data) - MAX_ITEMS} more"] if len(data) > MAX_ITEMS else items
     if isinstance(data, str):
-        text = re.sub(r"\b(?:AIza[\w-]{20,}|AQ\.[\w-]{20,}|\d{8,10}:AA[\w-]{30,})", "(api key)", data)
+        text = re.sub(r"\b(?:AIza[\w-]{20,}|AQ\.[\w-]{20,}|\d{8,10}:AA[\w-]{30,}|private-[0-9a-f]{16,})", "(api key)", data)
         return text if len(text) <= MAX_TEXT else f"{text[:MAX_TEXT]}... ({len(text)} chars)"
     return data
 

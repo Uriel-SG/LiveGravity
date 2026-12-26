@@ -15,6 +15,7 @@ servers.json
 ssh_config
 antigravity/
 reminders.json
+plans.json
 build/
 dist/
 *.egg-info/

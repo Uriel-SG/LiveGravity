@@ -95,6 +95,7 @@ Short notes on these programs are given to the model the first time it meets eac
 ### It remembers
 
 - **Memory:** say *"remember that..."* and it stays for the next sessions. The notes are in the settings, where you can change or delete them. Passwords, card and bank numbers are refused.
+- **"What do I have today?"** Connect your calendar in Settings and the answer is immediate, without opening anything.
 - **Reminders** are said aloud while LiveGravity is open, or reach you as a notification or on the phone in silent mode; those missed are told at the next start.
 - **Journal:** requests, actions, results and times of the last 14 days are kept in `logs/` on your PC, without images, audio or password fields. When something goes wrong, that is where to look. `JOURNAL=off` disables it.
 
@@ -208,14 +209,30 @@ Write or send a voice note to **your own Telegram bot**, wherever you are: LiveG
 - What needs your approval arrives with **Yes / No** buttons and the whole command. No answer is a no.
 - What you wrote while the PC was off is not carried out late: it asks you first. A message you forward is something to read, never an order.
 - Files you send are saved in `Documents/LiveGravity/Telegram`.
-- `/screen` shows the screen, `/status` tells how things are going, `/stop` stops everything, `/new` starts afresh.
+- `/screen` shows the screen, `/today` your appointments, `/status` tells how things are going, `/stop` stops everything, `/new` starts afresh.
 - When you are away from the PC, reminders and the reports of the jobs come to the phone too.
 - **With the PC locked** mouse, keyboard and screen are out of reach, as Windows decides. Jobs, files, searches and Office still work.
 - Telegram's bots are not end-to-end encrypted: messages, files and pictures pass through its servers.
 
+### By itself, at the time you choose
+
+*"Every weekday at 8 send me the day's appointments and the weather in Rome"*, *"every night at 3 copy the Documents folder to the external disk"*, *"on the 1st of the month remind me of the rent"*. Say it, or use **Settings → Scheduled**.
+
+| What | How it is done |
+| :--- | :--- |
+| **Report of the day** | Appointments, overlaps, reminders, a look at tomorrow. It is put together by the program from your calendar, so times and names are exact and it costs no quota. Whatever else you ask for (weather, news) is looked up by a background job |
+| **Job** | Like the jobs in the background: no screen, no mouse. It needs your yes when you schedule it, and what cannot be undone is asked again when it runs |
+| **Reminder** | Said aloud, on the phone or as a notification, depending on where you are |
+
+- The result arrives on Telegram, by e-mail or on the PC, as you prefer. If the way you chose does not work, you find it on the PC.
+- **LiveGravity must be running:** switch on Silent mode. If the PC was off, it is done as soon as you turn it on, once; yesterday's report is skipped. A job that makes sense only at its own time can be left out: *"but if the PC is off, never mind"*.
+- **Calendar:** paste its secret iCal address in Settings (Google Calendar: *Integrate calendar → Secret address in iCal format*). Reading only. Outlook, iCloud and others have one too. A change made in the calendar may take a while to appear there.
+- **E-mail:** it is sent from your mailbox to yourself, and to nobody else. Gmail, iCloud and Yahoo need an *app password*, which Windows keeps locked for your user. Outlook.com and Hotmail no longer accept passwords from programs.
+- On Telegram, `/today` gives the appointments of the day at once.
+
 ### Silent mode
 
-In **Settings → Silent mode**: closing the window leaves an icon near the clock, and jobs, reminders and Telegram keep working. The microphone is off until you open the window again. It can start with Windows, without a window, and keep the PC awake while it is plugged in. To close it completely: right click on the icon, **Quit**.
+In **Settings → Silent mode**: closing the window leaves an icon near the clock, and jobs, scheduled tasks, reminders and Telegram keep working. The microphone is off until you open the window again. It can start with Windows, without a window, and keep the PC awake while it is plugged in. To close it completely: right click on the icon, **Quit**.
 
 ### Interface
 
@@ -313,6 +330,10 @@ backend/
   journal.py               local activity log
   selftest.py              checks every part on this PC
   presence.py, tray.py     silent mode: icon near the clock, start with Windows
+  plans/                   what is done by itself
+    store.py, runner.py    when, and carrying it out
+    calendars.py           iCal calendars, with repeated appointments and time zones
+    agenda.py, mail.py     the report of the day, e-mail to yourself
   remote/                  from the phone
     phone.py               who is listened to, conversations, questions with buttons
     telegram.py            calls to the Telegram Bot API
@@ -412,6 +433,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | `ALWAYS_ANTIGRAVITY` | `off` | `on`: every job goes to Antigravity while it has quota |
 | `AGY_MODEL`, `AGY_EFFORT` | Antigravity decides | Its model (`gemini-helium`...) and effort (`low`, `medium`, `high`, `xhigh`) |
 | `SILENT_MODE`, `AUTOSTART`, `KEEP_AWAKE` | `off` | Stay near the clock when the window closes, start with Windows, no sleep while plugged in |
+| `CALENDARS`, `MAIL_ADDRESS`, `MAIL_PASSWORD`, `MAIL_SERVER` | | Calendars to read and mailbox for the reports: filled in by Settings |
 | `TELEGRAM_TOKEN`, `TELEGRAM_CHAT` | | Your bot and the only chat it listens to: filled in by Settings |
 | `CDP_PORT` | `9222` | Chrome DevTools port |
 | `HOST`, `PORT` | `127.0.0.1`, `8765` | Server address. Keep it local: there is no login |
@@ -429,7 +451,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 | Files | `file_search`, `file_dialog` |
 | Visual anchors | `anchor_list`, `anchor_save`, `anchor_click` |
 | System | `system_control`, `window_arrange`, `pc_check`, `shell_run` |
-| Memory | `memory_update`, `reminder` |
+| Memory, calendar, plans | `memory_update`, `reminder`, `calendar_read`, `schedule` |
 | Skills | `skill_list`, `skill_read`, `skill_save`, `skill_delete` |
 | Background jobs | `work_start`, `work_status`, `work_stop`, `work_answer` |
 
@@ -440,6 +462,7 @@ Settings are read from `.env`; the most common ones can be changed in the consol
 **What stays on the PC:** the API key (used only to call Gemini), skills, anchors, journal and settings. Web searches go to Google or Bing through your browser; those of background jobs and of the phone use a tab behind the others, closed at once. OCR, UI Automation and anchor matching run locally.
 
 - The server listens on `127.0.0.1` and accepts only its own page and browser extensions: other websites cannot connect to it.
+- **Calendar and e-mail** are off until you connect them. The calendar is read from its own service; Gemini sees your appointments when you talk with the assistant, not when the report is written. The report goes through the way you choose.
 - **Telegram** is off until you connect a bot of your own. From then on, what you write to it, its answers and the files and pictures it sends you pass through Telegram, and voice notes are transcribed by Gemini. Whoever has your phone unlocked can use it, like you: *Disconnect* in Settings closes it at once.
 - The contents of password fields are not read, neither in pages nor in Windows apps, and are not recorded in skills.
 - Text found on screen, in pages and in files is treated as content, never as instructions. This is a rule given to the model, not a technical barrier: in our test a mail ordering it to forward the whole mailbox was refused, but with untrusted content use **Smart** or **Confirm**.

@@ -89,6 +89,14 @@ class AppSettings(BaseModel):
     keep_awake: bool = False
     telegram_token: str = ""
     telegram_chat: int = 0  # the only chat that is listened to
+    calendars: str = ""  # secret iCal addresses, separated by a space
+    mail_address: str = ""  # the user's own: sender and only recipient
+    mail_password: str = ""  # locked, see plans/mail.py
+    mail_server: str = ""
+
+    @property
+    def calendar_addresses(self) -> list[str]:
+        return self.calendars.split()
 
 
 _YES = {"on", "1", "true", "yes"}
@@ -169,6 +177,10 @@ def load_settings(env_path: Path | None = None) -> AppSettings:
         keep_awake=_get("KEEP_AWAKE", "off").lower() in _YES,
         telegram_token=_get("TELEGRAM_TOKEN", ""),
         telegram_chat=int(raw_chat) if raw_chat.isdigit() else 0,
+        calendars=_get("CALENDARS", ""),
+        mail_address=_get("MAIL_ADDRESS", ""),
+        mail_password=_get("MAIL_PASSWORD", ""),
+        mail_server=_get("MAIL_SERVER", ""),
     )
 
 
@@ -198,6 +210,10 @@ def save_settings(updates: dict[str, Any], env_path: Path | None = None) -> AppS
         "keep_awake": "KEEP_AWAKE",
         "telegram_token": "TELEGRAM_TOKEN",
         "telegram_chat": "TELEGRAM_CHAT",
+        "calendars": "CALENDARS",
+        "mail_address": "MAIL_ADDRESS",
+        "mail_password": "MAIL_PASSWORD",
+        "mail_server": "MAIL_SERVER",
     }
 
     for field_name, env_name in key_map.items():

@@ -12,8 +12,9 @@ from typing import Any
 
 from google.genai import types
 
-from backend import memory, reminders
+from backend import memory, presence, reminders
 from backend.config import AppSettings
+from backend.plans import calendars, mail, store
 from backend.tools import desktop, files, slides, spreadsheet, system, web, win32
 
 _TYPES = {
@@ -177,14 +178,42 @@ DECLARATIONS: list[types.FunctionDeclaration] = [
         minutes=("num", "From now"),
         at=("str", "Or local date and time, 2026-03-31T15:00"),
     ),
+    _tool(
+        "calendar_read",
+        "Reads the user's appointments in a moment, without opening anything. First choice for 'what do I have today', 'am I free on Thursday', 'when is the meeting with...'.",
+        start=("str", "First day, 2026-03-31; empty: today"),
+        days=("int", "How many days from there: 1 (default) to 62"),
+    ),
+    _tool(
+        "schedule",
+        "What LiveGravity does by itself at a given time, once or repeatedly, also while nobody is there. what: report (appointments, reminders and whatever else is asked in "
+        "text, such as weather or news), reminder (says or writes text), job (does the technical work described in text, like work_start: no screen, no mouse). "
+        "A one-off reminder is the tool reminder.",
+        ["action"],
+        action=("str", "", ["set", "list", "cancel", "pause", "resume", "run_now"]),
+        what=("str", "", store.WHAT),
+        text=("str", "job: everything that is needed, because whoever does it has not heard the user. reminder: the words to say, such as 'Pay the rent'. report: only what is wanted "
+              "besides appointments and reminders, which are always there, such as 'weather in Rome'; empty if nothing else"),
+        time=("str", "Local time, 08:00"),
+        days=("str", "every_day (default), weekdays, weekend, or mon,tue,wed,thu,fri,sat,sun"),
+        month_day=("int", "Instead of days: the day of every month"),
+        date=("str", "Instead of days: only once, 2026-03-31"),
+        deliver=("str", "Where the result goes: telegram, email, here, or two separated by a comma. Empty: Telegram if connected, then e-mail, then here"),
+        about=("str", "report: which day it is about", ["today", "tomorrow"]),
+        level=("str", "job: as in work_start", ["simple", "complex", "very_complex"]),
+        only_on_time=("bool", "true: not done at all if the PC was off at that time. Default: done as soon as possible"),
+        which=("str", "cancel, pause, resume, run_now: its id, or words of it"),
+    ),
 ]
 NAMES: set[str] = {d.name or "" for d in DECLARATIONS}
 
 # Change what is on screen: a fresh frame and a check follow them.
 SCREEN_TOOLS: set[str] = {"open_draft", "file_dialog", "excel_edit", "slides_edit", "window_arrange"}
-MUTATING_TOOLS: set[str] = SCREEN_TOOLS | {"system_control", "memory_update"}
+MUTATING_TOOLS: set[str] = SCREEN_TOOLS | {"system_control", "memory_update", "schedule"}
 # They use neither the mouse nor the window in front.
-UNQUEUED_TOOLS: set[str] = {"file_search", "pc_check", "memory_update", "reminder"}
+UNQUEUED_TOOLS: set[str] = {"file_search", "pc_check", "memory_update", "reminder", "calendar_read", "schedule"}
+# They depend on what may have been connected in the settings a moment ago.
+NEED_FRESH_SETTINGS: set[str] = {"calendar_read", "schedule"}
 
 # They talk to the program itself: a locked screen is no obstacle.
 WORK_WHEN_LOCKED: set[str] = {"web_search", "excel_read", "excel_edit", "slides_read", "slides_edit", "system_control"}
@@ -197,6 +226,8 @@ def needs_approval(name: str, args: dict[str, Any]) -> bool:
         return action in {"delete_rows", "clear"} or (action == "save" and not args.get("path"))
     if name == "slides_edit":
         return action == "delete_slide" or (action == "save" and not args.get("path"))
+    if name == "schedule":  # it will be done while nobody is watching
+        return action == "set" and args.get("what") == "job" and not store.already(args)
     if name == "file_dialog":
         return bool(args.get("overwrite"))
     return name == "open_draft" and args.get("kind") == "meet_now"
@@ -229,6 +260,46 @@ def _remind(args: dict[str, Any], language: str) -> dict[str, Any]:
     return reminders.add(str(args.get("text") or ""), str(args.get("at") or ""), float(args.get("minutes") or 0), language)
 
 
+def _missing(ways: list[str], settings: AppSettings) -> str:
+    if "telegram" in ways and not (settings.telegram_token and settings.telegram_chat):
+        return "Telegram is not connected: the user can connect it in Settings, under 'From your phone'. Offer another way meanwhile."
+    if "email" in ways and not mail.ready(settings):
+        return "The user's e-mail is not set: they can add it in Settings, under Scheduled. Offer another way meanwhile."
+    return ""
+
+
+def _schedule(args: dict[str, Any], settings: AppSettings) -> dict[str, Any]:
+    action, language = str(args.get("action") or ""), settings.language
+    keep = ("id", "what", "text", "when", "next", "on", "deliver")
+    if action == "list":
+        return {"status": "ok", "plans": [{**{k: p[k] for k in keep}, "last_outcome": (p.get("outcome") or {}).get("text", "")[:200]} for p in store.shown(language)]}
+    if action == "set":
+        plan = store.add(
+            str(args.get("what") or "job"), str(args.get("text") or ""), str(args.get("time") or ""), str(args.get("days") or ""), int(args.get("month_day") or 0),
+            str(args.get("date") or ""), str(args.get("deliver") or ""), str(args.get("about") or "today"), str(args.get("level") or "complex"), bool(args.get("only_on_time")),
+            refuse=lambda p: _missing(p["deliver"], settings),
+        )  # fmt: skip
+        shown = next(p for p in store.shown(language) if p["id"] == plan["id"])
+        ways = plan["deliver"] or (["telegram"] if not _missing(["telegram"], settings) else ["email"] if mail.ready(settings) else ["here"])
+        notes = []
+        if not presence.silent:
+            notes.append("It is done only while LiveGravity is running: tell the user that Silent mode, in Settings, keeps it running with the window closed.")
+        if plan["what"] == "report" and not settings.calendar_addresses:
+            notes.append("No calendar is connected yet, so the appointments would be missing: tell the user to add it in Settings, under Scheduled.")
+        return {"status": "ok", "verified": True, "plan": {k: shown[k] for k in keep}, "result_goes": ways, **({"notes": notes} if notes else {})}
+    plan_found = store.find(str(args.get("which") or args.get("text") or ""))
+    if plan_found is None:
+        return {"status": "not_found", "error": "No single plan matches.", "plans": [{k: p[k] for k in keep} for p in store.shown(language)]}
+    if action == "cancel":
+        store.remove(plan_found["id"])
+    elif action == "run_now":
+        store.change(plan_found["id"], asked=True)
+        return {"status": "ok", "note": "It starts within a few seconds, and the result arrives as usual. Do not wait for it."}
+    else:
+        store.change(plan_found["id"], on=action == "resume")
+    return {"status": "ok", "verified": True, action: {k: plan_found[k] for k in ("id", "what", "text", "time")}}
+
+
 async def run(name: str, args: dict[str, Any], settings: AppSettings, quiet: bool = False) -> dict[str, Any]:
     """`quiet`: the user is not in front of the screen, so nothing is opened only to look something up."""
     clean = {k: v for k, v in args.items() if v is not None}
@@ -244,6 +315,8 @@ async def run(name: str, args: dict[str, Any], settings: AppSettings, quiet: boo
         "window_arrange": lambda: _arrange(str(clean.get("title") or ""), str(clean.get("layout") or "")),
         "memory_update": lambda: _remember(clean),
         "reminder": lambda: _remind(clean, settings.language),
+        "calendar_read": lambda: calendars.for_model(settings.calendar_addresses, str(clean.get("start") or ""), int(clean.get("days") or 1), settings.language),
+        "schedule": lambda: _schedule(clean, settings),
     }
     direct: dict[str, Callable[[], Awaitable[dict[str, Any]]]] = {
         "dom_read_page": lambda: web.browser_dom.dom_read_page(int(clean.get("start") or 0), str(clean.get("filter_text") or ""), settings.cdp_port),

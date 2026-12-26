@@ -514,7 +514,7 @@ def test_phone_send_refuses_keys_and_missing_files(live: FakeLive, tmp_path: Pat
 
 def test_a_job_from_the_phone_asks_and_reports_there(live: FakeLive, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class Worker:
-        def __init__(self, *a: Any) -> None:
+        def __init__(self, *a: Any, **_k: Any) -> None:
             self.ask, self.question, self.diary, self.desk = a[6], a[7], [], SimpleNamespace(close=lambda: None)
 
         def run(self, _light: bool) -> str:

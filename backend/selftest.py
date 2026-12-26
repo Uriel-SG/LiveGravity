@@ -130,9 +130,26 @@ def _tray() -> str:
     return "icon shown and removed"
 
 
+def _plans() -> str:
+    from datetime import datetime
+
+    from backend.plans import calendars, mail, store
+
+    text = (
+        "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Test\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Meeting\r\nDTSTART;TZID=Europe/Rome:20260105T090000\r\n"
+        "DTEND;TZID=Europe/Rome:20260105T100000\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    found = calendars.between(calendars.parse(text), datetime(2026, 7, 6), datetime(2026, 7, 7))
+    assert len(found) == 1, found
+    assert calendars.parse(text).events[0].start.zone is not None, "time zones are missing"
+    assert mail.unlock(mail.lock("prova è")) == "prova è"
+    assert store.read_days("weekdays") == [0, 1, 2, 3, 4]
+    return "calendar, time zones and locked password work"
+
+
 CHECKS: dict[str, Callable[[], str]] = {
     "text recognition": _ocr, "window controls": _controls, "screen": _screen, "installed apps": _apps, "volume": _volume,
-    "file search": _files, "approval banner": _banner, "Office": _office, "page and voices": _page, "background jobs": _work, "silent mode": _tray, "Gemini configuration": _gemini,
+    "file search": _files, "approval banner": _banner, "Office": _office, "page and voices": _page, "background jobs": _work, "silent mode": _tray, "scheduled": _plans, "Gemini configuration": _gemini,
 }  # fmt: skip
 
 

@@ -35,7 +35,7 @@ def shortcut(ident: str, folder: str) -> tuple[object, ...]:
 build_exe = {
     "packages": [
         "backend", "uvicorn", "websockets", "httptools", "google.genai", "comtypes", "uiautomation", "winrt", "tkinter",
-        "anyio", "pyautogui", "certifi",
+        "anyio", "pyautogui", "certifi", "dateutil", "tzdata",
     ],
     # Namespace packages: the automatic search does not see them, and without them no text could be read from the screen
     "includes": [

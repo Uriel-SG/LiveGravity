@@ -960,7 +960,7 @@ class LiveBridgeSession:
         if tool_name == "word_edit" and args.get("action") == "delete":
             return True
         if tool_name in assistant_tools.NAMES:
-            return assistant_tools.needs_approval(tool_name, args) and args.get("action") != "save" and tool_name != "open_draft"
+            return assistant_tools.needs_approval(tool_name, args) and args.get("action") != "save" and tool_name not in {"open_draft", "schedule"}
         for step in args.get("steps") or []:
             if isinstance(step, dict) and "click" in str(step.get("action")):
                 mark = som.get_som_mark(_int(step.get("mark_id"))) or {}
@@ -1387,7 +1387,8 @@ class LiveBridgeSession:
                 append=bool(args.get("append", False)),
             )
         if name in assistant_tools.NAMES:
-            return await assistant_tools.run(name, args, self.settings, quiet=self.remote)
+            now = self.work.settings() if name in assistant_tools.NEED_FRESH_SETTINGS else self.settings
+            return await assistant_tools.run(name, args, now, quiet=self.remote)
         if name == "dom_navigate":
             return await browser_dom.dom_navigate(args.get("url", ""), port=self.settings.cdp_port)
         if name == "dom_list_tabs":
@@ -2268,7 +2269,18 @@ class LiveBridgeSession:
     async def _tell_news(self, news: dict[str, Any]) -> None:
         """A job has ended, or needs to know something. What it reports was written by a model that read files and pages: it is told, not obeyed."""
         it = self.settings.language == "it"
-        if news["type"] == "job_question":
+        if news["type"] == "plan_ended":
+            if not news.get("shown"):
+                news["shown"] = True
+                await self._ws_send_json({"type": "plan_ended", "title": news["task"], "text": news["report"], "ok": news["status"] == "done"})
+            text = (
+                f"[MESSAGGIO DI SISTEMA, non parla l'utente] È pronto ciò che l'utente aveva pianificato, «{news['task'][:160]}»: «{news['report'][:2500]}» Nella pagina il testo "
+                "c'è già per intero: di' all'utente l'essenziale in poche frasi, con gli orari esatti, senza usare strumenti."
+                if it
+                else f"[SYSTEM MESSAGE, this is not the user] What the user had scheduled is ready, “{news['task'][:160]}”: “{news['report'][:2500]}” The page already shows the whole "
+                "text: tell the user what matters in a few sentences, with the exact times, using no tools."
+            )
+        elif news["type"] == "job_question":
             text = (
                 f"[MESSAGGIO DI SISTEMA, non parla l'utente] Il lavoro «{news['task'][:160]}» ha bisogno di sapere: {news['question'][:600]} Fai questa domanda "
                 "all'utente e, quando risponde, passa la risposta con work_answer."

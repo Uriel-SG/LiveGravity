@@ -365,7 +365,7 @@ def workshop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
         monkeypatch.setattr(antigravity, "usable", lambda model: "" if agy == "ready" else agy)
 
         class Flash:
-            def __init__(self, _key: str, task: str, *rest: Any) -> None:
+            def __init__(self, _key: str, task: str, *rest: Any, **_more: Any) -> None:
                 self.rest, self.diary, self.desk = rest, ["step one -> ok"], SimpleNamespace(close=lambda: None)
 
             def run(self, light: bool) -> str:

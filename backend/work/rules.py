@@ -128,7 +128,7 @@ def is_secret(path: str) -> bool:
 
 
 _PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL)
-_TOKENS = re.compile(r"\b(?:AIza[\w-]{30,}|AQ\.[\w-]{20,}|sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|\d{8,10}:AA[\w-]{32,})")
+_TOKENS = re.compile(r"\b(?:AIza[\w-]{30,}|AQ\.[\w-]{20,}|sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|\d{8,10}:AA[\w-]{32,}|private-[0-9a-f]{16,})")
 
 
 def scrub(text: str, *known: str) -> str:

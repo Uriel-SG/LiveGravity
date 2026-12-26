@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import webbrowser
 from collections.abc import AsyncIterator
@@ -31,6 +32,8 @@ from backend.config import (
 )
 from backend.journal import LOGS_DIR, Journal
 from backend.live_bridge import LiveBridgeSession
+from backend.plans import calendars, mail, store
+from backend.plans.runner import Runner
 from backend.remote.phone import Phone
 from backend.tools import anchors, banner, browser_dom, desktop, recorder, skills, win32
 from backend.tools.extension_bridge import extension_bridge
@@ -58,6 +61,31 @@ class ConfigUpdateRequest(BaseModel):
 class PhoneRequest(BaseModel):
     action: Literal["connect", "new_code", "test", "forget", "open_father", "open_bot"]
     key: str = ""
+
+
+class PlanRequest(BaseModel):
+    action: Literal["add", "on", "off", "remove", "run_now"]
+    id: str = ""
+    what: str = "report"
+    text: str = ""
+    time: str = ""
+    days: str = ""
+    month_day: int = 0
+    deliver: str = ""
+    about: str = "today"
+
+
+class CalendarRequest(BaseModel):
+    action: Literal["add", "remove", "open_google"]
+    address: str = ""
+    id: str = ""
+
+
+class MailRequest(BaseModel):
+    action: Literal["save", "forget", "open_google"]
+    address: str = ""
+    password: str = ""
+    server: str = ""
 
 
 class ServersRequest(BaseModel):
@@ -186,8 +214,11 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await phone.start()
         alone = asyncio.create_task(tell_when_alone())
+        by_itself = asyncio.create_task(plans.run())
         yield
         alone.cancel()
+        by_itself.cancel()
+        await plans.stop()
         await phone.stop()
         if app.state.jobs.stop_all():  # what they had started must not outlive the program
             for _ in range(30):
@@ -244,8 +275,12 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
         if presence.tray is not None and presence.tray.visible:
             presence.tray.notify(title, text)
 
+    plans = Runner(lambda: app.state.env_path, app.state.jobs, phone, lambda title, text: None if app.state.active_sessions else notify(title, text))
+    app.state.plans = plans
+    phone.today = plans.today
+
     def job_heard(event: dict[str, Any]) -> None:  # called by the threads of the jobs
-        if event.get("type") == "job_ended" and not app.state.active_sessions and not phone.connected:
+        if event.get("type") == "job_ended" and not event["origin"].startswith("plan:") and not app.state.active_sessions and not phone.connected:
             notify(event["task"][:60], event["report"])  # told aloud too, at the next conversation
 
     app.state.jobs.watchers.add(job_heard)
@@ -419,6 +454,87 @@ def create_app(env_path: Path | None = None, skills_dir: Path | None = None) -> 
             sent = await phone.send(phone.words()["test"])
             return {"ok": sent["status"] == "ok", **phone.shown()}
         return {"ok": True, **phone.shown()}
+
+    def plans_shown() -> dict[str, Any]:
+        """For the page. Addresses of calendars and passwords never go back there."""
+        settings = load_settings(app.state.env_path)
+        return {
+            "plans": store.shown(settings.language),
+            "calendars": [{"id": hashlib.sha256(a.encode()).hexdigest()[:12], "name": calendars.known_name(a)} for a in settings.calendar_addresses],
+            "mail": {"address": settings.mail_address, "server": settings.mail_server, "ready": mail.ready(settings)},
+            "telegram": bool(settings.telegram_token and settings.telegram_chat),
+        }  # fmt: skip
+
+    @app.get("/api/plans")
+    async def api_plans() -> dict[str, Any]:
+        return await asyncio.to_thread(plans_shown)
+
+    @app.get("/api/plans/news")
+    async def api_plans_news() -> dict[str, Any]:
+        """Asked by a page where nobody is talking."""
+        return {"news": [] if app.state.active_sessions else plans.take_unseen()}
+
+    @app.post("/api/plans")
+    async def api_plans_change(payload: PlanRequest) -> dict[str, Any]:
+        reason = ""
+        if payload.action == "add":
+            try:
+                store.add(payload.what, payload.text, payload.time, payload.days, payload.month_day, "", payload.deliver, payload.about)
+            except store.PlanError as exc:
+                reason = exc.reason
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif payload.action == "remove":
+            store.remove(payload.id)
+        elif payload.action == "run_now":
+            store.change(payload.id, asked=True)
+        else:
+            store.change(payload.id, on=payload.action == "on")
+        return {"ok": not reason, "reason": reason, **await asyncio.to_thread(plans_shown)}
+
+    @app.post("/api/calendars")
+    async def api_calendars_change(payload: CalendarRequest) -> dict[str, Any]:
+        reason, known = "", load_settings(app.state.env_path).calendar_addresses
+        if payload.action == "open_google":
+            await asyncio.to_thread(webbrowser.open, "https://calendar.google.com/calendar/r/settings")
+        elif payload.action == "remove":
+            left = [a for a in known if hashlib.sha256(a.encode()).hexdigest()[:12] != payload.id]
+            save_settings({"calendars": " ".join(left)}, app.state.env_path)
+        else:
+            try:
+                address = calendars.clean_address(payload.address)
+                if address in known or len(known) >= calendars.MAX_CALENDARS:
+                    raise calendars.CalendarError("same" if address in known else "many")
+                await asyncio.to_thread(calendars.fetch, address, True)
+                save_settings({"calendars": " ".join([*known, address])}, app.state.env_path)
+            except calendars.CalendarError as exc:
+                reason = exc.reason
+        return {"ok": not reason, "reason": reason, **await asyncio.to_thread(plans_shown)}
+
+    @app.post("/api/mail")
+    async def api_mail_change(payload: MailRequest) -> dict[str, Any]:
+        """Saved only if a message really leaves."""
+        reason = ""
+        settings = load_settings(app.state.env_path)
+        if payload.action == "open_google":
+            await asyncio.to_thread(webbrowser.open, "https://myaccount.google.com/apppasswords")
+        elif payload.action == "forget":
+            save_settings({"mail_address": "", "mail_password": "", "mail_server": ""}, app.state.env_path)
+        else:
+            try:
+                address, server = mail.check(payload.address, payload.server)
+                if not payload.password.strip():
+                    raise mail.MailError("password")
+                trial = settings.model_copy(update={"mail_address": address, "mail_server": server, "mail_password": mail.lock(payload.password.strip())})
+                it = settings.language == "it"
+                await asyncio.to_thread(
+                    mail.send, trial, "LiveGravity: " + ("funziona" if it else "it works"),
+                    "Da ora LiveGravity può mandarti qui i resoconti. Scrive solo a questo indirizzo." if it else "From now on LiveGravity can send you its reports here. It writes only to this address.",
+                )  # fmt: skip
+                save_settings({"mail_address": address, "mail_server": server, "mail_password": trial.mail_password}, app.state.env_path)
+            except mail.MailError as exc:
+                reason = exc.reason
+        return {"ok": not reason, "reason": reason, **await asyncio.to_thread(plans_shown)}
 
     @app.post("/api/window/open")
     async def api_window_open() -> dict[str, Any]:

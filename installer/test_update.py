@@ -89,6 +89,10 @@ def silent_mode() -> None:
     wait("the window closes", lambda: not ours(), 20)
     time.sleep(5)
     assert ask("/api/status")["silent_mode"], "it did not stay"
+    made = httpx.post(APP + "/api/plans", json={"action": "add", "what": "report", "time": "08:00"}, timeout=60, trust_env=False).json()
+    assert made["ok"] and made["plans"][0]["next"], made
+    httpx.post(APP + "/api/plans", json={"action": "run_now", "id": made["plans"][0]["id"]}, timeout=60, trust_env=False)
+    wait("without the window, the report of the day is done", lambda: (ask("/api/plans")["plans"][0].get("outcome") or {}).get("ok"), 30)
     tray = windows("LiveGravityTray")[0]
     post(tray, 0x8001, 0, 0x0202)  # a click on the icon
     wait("a click on the icon brings the window back", ours, 30)

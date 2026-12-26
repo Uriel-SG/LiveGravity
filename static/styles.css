@@ -1022,6 +1022,70 @@ body {
   gap: 14px;
 }
 
+.plan-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-rows li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.plan-what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-what strong {
+  font-weight: 600;
+}
+
+.plan-new,
+.mail-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.plan-new .select-inline {
+  flex: 1 1 140px;
+  height: 32px;
+  min-width: 0;
+}
+
+.plan-new .input[type="time"] {
+  flex: 0 0 96px;
+}
+
+#planText {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.mail-form .input {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.plan-more > summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.plan-more[open] > :not(summary) {
+  margin-bottom: 6px;
+}
+
 .server-rows {
   display: flex;
   flex-direction: column;
@@ -1239,4 +1303,8 @@ body {
 .welcome-error {
   display: block;
   margin-top: 6px;
+}
+
+.transcript-text {
+  white-space: pre-line;
 }

@@ -11,6 +11,82 @@
 
   const I18N = {
     en: {
+      plan_title: "Scheduled",
+      plan_hint: "What LiveGravity does by itself at the time you choose. You can also just say it: \"every weekday at 8 send me the day's appointments and the weather in Rome\".",
+      plan_what: "What to do",
+      plan_report: "Report of the day",
+      plan_reminder: "Reminder",
+      plan_job: "Job in the background",
+      plan_days: "Which days",
+      plan_every_day: "Every day",
+      plan_weekdays: "Monday to Friday",
+      plan_weekend: "Saturday and Sunday",
+      plan_first: "The 1st of the month",
+      plan_time: "Time",
+      plan_deliver: "Where the result goes",
+      plan_way_auto: "Where possible",
+      plan_way_telegram: "On Telegram",
+      plan_way_email: "By e-mail",
+      plan_way_both: "Telegram and e-mail",
+      plan_way_here: "Here on the PC",
+      plan_text: "Details",
+      plan_text_report: "Besides the appointments (optional): the weather in Rome, the news about…",
+      plan_text_reminder: "What to remind you of",
+      plan_text_job: "What to do, with everything that is needed",
+      plan_add: "Add",
+      plan_empty: "Nothing scheduled yet.",
+      plan_next: "Next: {when}",
+      plan_paused: "Paused",
+      plan_over: "Done",
+      plan_last_ok: "Last time ({when}): done.",
+      plan_last_bad: "Last time ({when}): {text}",
+      plan_doing: "Working on it…",
+      plan_run: "Now",
+      plan_run_tip: "Do it now, as a test",
+      plan_switch: "On or paused",
+      plan_added: "Added.",
+      plan_started: "Started: the result arrives as usual.",
+      plan_stay_tip: "It is done only while LiveGravity is running: switch on Silent mode here below to keep it running with the window closed.",
+      plan_err_text: "Write what to do.",
+      plan_err_time: "Choose a time.",
+      plan_err_same: "The same plan is already there.",
+      plan_err_many: "There are too many plans: remove some first.",
+      plan_err_telegram: "Telegram is not connected: do it here above, or choose another way.",
+      plan_err_email: "Your e-mail is not set: do it here below, or choose another way.",
+      cal_title: "Calendar",
+      cal_none: "not connected",
+      cal_hint: "Reading only. The address stays on this computer. The report is written by the program and not by Gemini, which sees your appointments when you talk with the assistant.",
+      cal_step1: "In Google Calendar's settings choose your calendar on the left, then <b>Integrate calendar</b>.",
+      cal_step2: "Copy the <b>Secret address in iCal format</b> and paste it here. Outlook, iCloud and others have one too. Whoever has it can read your calendar: do not share it.",
+      cal_open_google: "Open Google Calendar",
+      cal_ph: "Secret address, https://…/basic.ics",
+      cal_reading: "Reading the calendar…",
+      cal_ok: "Connected: {name}",
+      cal_remove: "Remove",
+      cal_err_format: "This is not an iCal address: it begins with https:// and usually ends with .ics.",
+      cal_err_not_calendar: "There is no calendar at that address.",
+      cal_err_refused: "That address does not open: copy it again, all of it.",
+      cal_err_network: "The calendar cannot be reached. Check the connection and try again.",
+      cal_err_same: "This calendar is already connected.",
+      cal_err_many: "There are already six calendars: remove one first.",
+      mail_title: "E-mail",
+      mail_none: "not set",
+      mail_hint: "To receive the reports by e-mail. LiveGravity writes only to this address, which is yours, and to nobody else.",
+      mail_address_ph: "Your address",
+      mail_password_ph: "App password",
+      mail_server_ph: "Outgoing server, e.g. smtp.gmail.com",
+      mail_save: "Try and save",
+      mail_google: "With Google you need an app password, not your own: it requires 2-step verification.",
+      mail_open_google: "Create it",
+      mail_sending: "Sending a test…",
+      mail_ok: "It works: a test message is in your mailbox.",
+      mail_err_address: "This address is not valid.",
+      mail_err_password: "Write the password.",
+      mail_err_server: "The outgoing server is missing or not right: your mail provider's help page has it, under SMTP.",
+      mail_err_closed: "Microsoft no longer lets programs into Outlook.com and Hotmail with a password: use Telegram, or another mailbox.",
+      mail_err_refused: "The mailbox refuses address or password. Google, Yahoo and iCloud want an app password.",
+      mail_err_network: "The server cannot be reached. Check the connection and the name of the server.",
+      mail_err_rejected: "The server did not accept the message.",
       phone_title: "From your phone, with Telegram",
       phone_hint: "Write or send voice notes to your own bot from anywhere: LiveGravity does it on this PC and answers there. It asks for a yes with buttons, and listens to nobody else.",
       phone_step1: "On Telegram open <b>@BotFather</b>, send <code>/newbot</code> and choose a name.",
@@ -265,6 +341,82 @@
       sys_error: "ERROR: {msg}",
     },
     it: {
+      plan_title: "Pianificazioni",
+      plan_hint: "Ciò che LiveGravity fa da solo all'ora che scegli. Puoi anche solo dirlo: «dal lunedì al venerdì alle 8 mandami gli impegni del giorno e il meteo di Roma».",
+      plan_what: "Che cosa fare",
+      plan_report: "Resoconto del giorno",
+      plan_reminder: "Promemoria",
+      plan_job: "Lavoro in background",
+      plan_days: "In quali giorni",
+      plan_every_day: "Ogni giorno",
+      plan_weekdays: "Dal lunedì al venerdì",
+      plan_weekend: "Sabato e domenica",
+      plan_first: "Il primo del mese",
+      plan_time: "Ora",
+      plan_deliver: "Dove arriva il risultato",
+      plan_way_auto: "Dove è possibile",
+      plan_way_telegram: "Su Telegram",
+      plan_way_email: "Per e-mail",
+      plan_way_both: "Telegram ed e-mail",
+      plan_way_here: "Qui sul PC",
+      plan_text: "Dettagli",
+      plan_text_report: "Oltre agli impegni (facoltativo): il meteo di Roma, le notizie su…",
+      plan_text_reminder: "Che cosa ricordarti",
+      plan_text_job: "Che cosa fare, con tutto ciò che serve",
+      plan_add: "Aggiungi",
+      plan_empty: "Ancora niente di pianificato.",
+      plan_next: "Prossima volta: {when}",
+      plan_paused: "In pausa",
+      plan_over: "Fatto",
+      plan_last_ok: "Ultima volta ({when}): fatto.",
+      plan_last_bad: "Ultima volta ({when}): {text}",
+      plan_doing: "Ci sto lavorando…",
+      plan_run: "Ora",
+      plan_run_tip: "Fallo adesso, per prova",
+      plan_switch: "Attivo o in pausa",
+      plan_added: "Aggiunto.",
+      plan_started: "Avviato: il risultato arriva come al solito.",
+      plan_stay_tip: "Viene fatto solo mentre LiveGravity è attivo: accendi la Modalità silenziosa qui sotto per tenerlo attivo a finestra chiusa.",
+      plan_err_text: "Scrivi che cosa fare.",
+      plan_err_time: "Scegli un'ora.",
+      plan_err_same: "La stessa pianificazione c'è già.",
+      plan_err_many: "Le pianificazioni sono troppe: prima togline qualcuna.",
+      plan_err_telegram: "Telegram non è collegato: collegalo qui sopra, o scegli un'altra strada.",
+      plan_err_email: "La tua e-mail non è impostata: aggiungila qui sotto, o scegli un'altra strada.",
+      cal_title: "Calendario",
+      cal_none: "non collegato",
+      cal_hint: "Sola lettura. L'indirizzo resta su questo computer. Il resoconto lo scrive il programma e non Gemini, che vede i tuoi impegni quando parli con l'assistente.",
+      cal_step1: "Nelle impostazioni di Google Calendar scegli a sinistra il tuo calendario, poi <b>Integra calendario</b>.",
+      cal_step2: "Copia l'<b>Indirizzo segreto in formato iCal</b> e incollalo qui. Ce l'hanno anche Outlook, iCloud e altri. Chi lo possiede può leggere il tuo calendario: non darlo a nessuno.",
+      cal_open_google: "Apri Google Calendar",
+      cal_ph: "Indirizzo segreto, https://…/basic.ics",
+      cal_reading: "Leggo il calendario…",
+      cal_ok: "Collegato: {name}",
+      cal_remove: "Togli",
+      cal_err_format: "Non è un indirizzo iCal: comincia con https:// e di solito finisce con .ics.",
+      cal_err_not_calendar: "A quell'indirizzo non c'è un calendario.",
+      cal_err_refused: "Quell'indirizzo non si apre: ricopialo per intero.",
+      cal_err_network: "Il calendario non è raggiungibile. Controlla la connessione e riprova.",
+      cal_err_same: "Questo calendario è già collegato.",
+      cal_err_many: "I calendari sono già sei: prima togline uno.",
+      mail_title: "E-mail",
+      mail_none: "non impostata",
+      mail_hint: "Per ricevere i resoconti per e-mail. LiveGravity scrive solo a questo indirizzo, che è il tuo, e a nessun altro.",
+      mail_address_ph: "Il tuo indirizzo",
+      mail_password_ph: "Password per le app",
+      mail_server_ph: "Server di uscita, es. smtp.gmail.com",
+      mail_save: "Prova e salva",
+      mail_google: "Con Google serve una password per le app, non la tua: richiede la verifica in due passaggi.",
+      mail_open_google: "Creala",
+      mail_sending: "Mando una prova…",
+      mail_ok: "Funziona: nella tua casella c'è un messaggio di prova.",
+      mail_err_address: "Questo indirizzo non è valido.",
+      mail_err_password: "Scrivi la password.",
+      mail_err_server: "Il server di uscita manca o non è giusto: lo trovi nella guida del tuo gestore di posta, alla voce SMTP.",
+      mail_err_closed: "Microsoft non lascia più entrare i programmi in Outlook.com e Hotmail con una password: usa Telegram, o un'altra casella.",
+      mail_err_refused: "La casella rifiuta indirizzo o password. Google, Yahoo e iCloud vogliono una password per le app.",
+      mail_err_network: "Il server non è raggiungibile. Controlla la connessione e il nome del server.",
+      mail_err_rejected: "Il server non ha accettato il messaggio.",
       phone_title: "Dal telefono, con Telegram",
       phone_hint: "Scrivi o manda vocali al tuo bot, ovunque tu sia: LiveGravity lo fa su questo PC e ti risponde lì. Chiede un sì con i pulsanti e non ascolta nessun altro.",
       phone_step1: "Su Telegram apri <b>@BotFather</b>, invia <code>/newbot</code> e scegli un nome.",
@@ -1075,6 +1227,205 @@
     showToast(t(res.ok ? "phone_tested" : "phone_not_tested"), res.ok ? "ok" : "error");
   });
 
+  // What is done by itself, the calendar it reads and the mailbox it writes to. These buttons too act at once
+  const plans = {
+    info: { plans: [], calendars: [], mail: {}, telegram: false },
+    timer: 0,
+    busy: () => plans.info.plans.some((p) => p.running),
+
+    say(id, text = "", bad = false) {
+      work.el(id).textContent = text;
+      work.el(id).classList.toggle("welcome-error", bad);
+    },
+
+    when: (iso) => new Date(iso).toLocaleString(state.lang === "it" ? "it-IT" : "en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }),
+
+    renderForm() {
+      const days = work.el("planDays");
+      const chosen = days.value || "weekdays";
+      const locale = state.lang === "it" ? "it-IT" : "en-GB";
+      const names = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d, i) => {
+        const name = new Date(2024, 0, 1 + i).toLocaleDateString(locale, { weekday: "long" }); // that January 1st was a Monday
+        return [d, name.charAt(0).toUpperCase() + name.slice(1)];
+      });
+      work.options(days, [["weekdays", t("plan_weekdays")], ["every_day", t("plan_every_day")], ["weekend", t("plan_weekend")], ...names, ["first", t("plan_first")]], chosen);
+      work.el("planText").placeholder = t(`plan_text_${work.el("planWhat").value}`);
+      document.querySelectorAll("[data-i18n-label]").forEach((node) => node.setAttribute("aria-label", t(node.dataset.i18nLabel)));
+    },
+
+    button(key, run, tip) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-xs";
+      b.textContent = t(key);
+      if (tip) b.title = t(tip);
+      b.addEventListener("click", () => run(b));
+      return b;
+    },
+
+    row(plan) {
+      const row = document.createElement("li");
+      const on = document.createElement("input");
+      Object.assign(on, { type: "checkbox", className: "switch", checked: plan.on, title: t("plan_switch") });
+      on.setAttribute("role", "switch");
+      const what = document.createElement("span");
+      what.className = "plan-what";
+      const title = document.createElement("strong");
+      title.textContent = plan.what === "reminder" || plan.what === "job" ? plan.text : t("plan_report") + (plan.text ? ` + ${plan.text}` : "");
+      on.setAttribute("aria-label", `${t("plan_switch")}: ${title.textContent}`);
+      on.addEventListener("change", () => plans.act("/api/plans", { action: on.checked ? "on" : "off", id: plan.id }, on));
+      const more = document.createElement("span");
+      more.className = "field-hint";
+      const next = plan.running ? t("plan_doing") : !plan.on ? t("plan_paused") : plan.next ? t("plan_next", { when: plan.next }) : t("plan_over");
+      const said = [plan.when, next];
+      if (plan.outcome && !plan.running) {
+        const when = plans.when(plan.outcome.at);
+        said.push(plan.outcome.ok ? t("plan_last_ok", { when }) : t("plan_last_bad", { when, text: plan.outcome.text.slice(0, 160) }));
+        more.title = plan.outcome.text;
+      }
+      more.textContent = said.join(" · ");
+      what.append(title, more);
+      const run = plans.button("plan_run", async (b) => {
+        const res = await plans.act("/api/plans", { action: "run_now", id: plan.id }, b);
+        if (res.ok) plans.say("planSaid", t("plan_started"));
+      }, "plan_run_tip");
+      run.disabled = Boolean(plan.running);
+      row.append(on, what, run, plans.button("server_remove", (b) => plans.act("/api/plans", { action: "remove", id: plan.id }, b)));
+      return row;
+    },
+
+    render() {
+      const { info } = plans;
+      plans.renderForm();
+      const rows = work.el("planRows");
+      rows.replaceChildren(...info.plans.map(plans.row));
+      if (!info.plans.length) {
+        const empty = document.createElement("li");
+        empty.className = "field-hint";
+        empty.textContent = t("plan_empty");
+        rows.append(empty);
+      }
+      work.el("calRows").replaceChildren(...info.calendars.map((c) => {
+        const row = document.createElement("li");
+        const name = document.createElement("span");
+        name.className = "plan-what";
+        name.textContent = c.name;
+        row.append(name, plans.button("cal_remove", (b) => plans.act("/api/calendars", { action: "remove", id: c.id }, b)));
+        return row;
+      }));
+      work.el("calCount").textContent = info.calendars.length ? info.calendars.map((c) => c.name).join(", ") : t("cal_none");
+      work.el("mailState").textContent = info.mail.ready ? info.mail.address : t("mail_none");
+      work.el("mailForgetBtn").hidden = !info.mail.ready;
+    },
+
+    async load() {
+      try {
+        plans.info = await apiFetch("/api/plans");
+        work.el("mailAddress").value = plans.info.mail.address || "";
+        work.el("mailServer").value = plans.info.mail.server || "";
+      } catch (_) { /* the rest of the settings still works */ }
+      plans.render();
+    },
+
+    // While the settings are open: something may be going on, or come from the voice
+    async follow() {
+      window.clearTimeout(plans.timer);
+      if (!el.settingsModal.classList.contains("open")) return;
+      try {
+        const now = await apiFetch("/api/plans");
+        if (JSON.stringify(now) !== JSON.stringify(plans.info)) {
+          plans.info = now;
+          plans.render();
+        }
+      } catch (_) { /* tried again below */ }
+      plans.timer = window.setTimeout(plans.follow, 3000);
+    },
+
+    async act(path, body, button) {
+      button.disabled = true;
+      try {
+        const res = await apiFetch(path, { method: "POST", body: JSON.stringify(body) });
+        plans.info = { plans: res.plans, calendars: res.calendars, mail: res.mail, telegram: res.telegram };
+        plans.render();
+        return res;
+      } catch (err) {
+        plans.say("planSaid", err.message, true);
+        return { ok: false };
+      } finally {
+        button.disabled = false;
+      }
+    },
+
+    async add(button) {
+      const [what, days, time, deliver, text] = ["planWhat", "planDays", "planTime", "planDeliver", "planText"].map((id) => work.el(id).value.trim());
+      const wrong = !time ? "time" : what !== "report" && !text ? "text"
+        : deliver.includes("telegram") && !plans.info.telegram ? "telegram" : deliver.includes("email") && !plans.info.mail.ready ? "email" : "";
+      if (wrong) {
+        plans.say("planSaid", t(`plan_err_${wrong}`), true);
+        return;
+      }
+      const res = await plans.act("/api/plans", { action: "add", what, text, time, deliver, ...(days === "first" ? { month_day: 1 } : { days }) }, button);
+      if (res.reason) plans.say("planSaid", t(`plan_err_${res.reason}`), true);
+      if (!res.ok) return;
+      work.el("planText").value = "";
+      const stays = work.el("cfgSilent").checked || work.el("cfgSilent").disabled;
+      plans.say("planSaid", t("plan_added") + (stays ? "" : ` ${t("plan_stay_tip")}`));
+      if (what === "report" && !plans.info.calendars.length) work.el("calBox").open = true;
+    },
+
+    async addCalendar(button) {
+      plans.say("calSaid", t("cal_reading"));
+      const res = await plans.act("/api/calendars", { action: "add", address: work.el("calAddress").value }, button);
+      if (res.ok) work.el("calAddress").value = "";
+      plans.say("calSaid", res.ok ? t("cal_ok", { name: res.calendars.at(-1).name }) : res.reason ? t(`cal_err_${res.reason}`) : "", !res.ok);
+    },
+
+    async saveMail(button) {
+      const [address, password, server] = ["mailAddress", "mailPassword", "mailServer"].map((id) => work.el(id).value);
+      plans.say("mailSaid", t("mail_sending"));
+      const res = await plans.act("/api/mail", { action: "save", address, password, server }, button);
+      if (res.ok) {
+        work.el("mailPassword").value = "";
+        work.el("mailServer").value = res.mail.server;
+      }
+      plans.say("mailSaid", res.ok ? t("mail_ok") : res.reason ? t(`mail_err_${res.reason}`) : "", !res.ok);
+    },
+
+    // What was ready while nobody was talking: a conversation brings it by itself
+    async news() {
+      if (state.ws) return;
+      try {
+        (await apiFetch("/api/plans/news")).news.forEach(plans.show);
+      } catch (_) { /* the program may be closing */ }
+    },
+
+    show(item) {
+      sealTranscriptTurn();
+      appendTranscript("sys", `${item.title}\n${item.text}`);
+      sealTranscriptTurn();
+      showToast(item.title, item.ok ? "ok" : "warn", 12000);
+    },
+  };
+  work.el("planWhat").addEventListener("change", () => plans.renderForm());
+  work.el("planAddBtn").addEventListener("click", (ev) => plans.add(ev.currentTarget));
+  work.el("calAddBtn").addEventListener("click", (ev) => plans.addCalendar(ev.currentTarget));
+  work.el("calGoogleBtn").addEventListener("click", (ev) => plans.act("/api/calendars", { action: "open_google" }, ev.currentTarget));
+  work.el("mailSaveBtn").addEventListener("click", (ev) => plans.saveMail(ev.currentTarget));
+  work.el("mailGoogleBtn").addEventListener("click", (ev) => plans.act("/api/mail", { action: "open_google" }, ev.currentTarget));
+  work.el("mailForgetBtn").addEventListener("click", async (ev) => {
+    await plans.act("/api/mail", { action: "forget" }, ev.currentTarget);
+    ["mailAddress", "mailServer"].forEach((id) => { work.el(id).value = ""; });
+    plans.say("mailSaid");
+  });
+  [["planText", "planAddBtn"], ["planTime", "planAddBtn"], ["calAddress", "calAddBtn"], ["mailAddress", "mailSaveBtn"], ["mailPassword", "mailSaveBtn"], ["mailServer", "mailSaveBtn"]].forEach(([input, button]) => {
+    work.el(input).addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault(); // Enter would save and close the settings
+      work.el(button).click();
+    });
+  });
+  window.setInterval(plans.news, 15000);
+
   function applyStatus(status) {
     state.config = status;
     el.modelLabel.textContent = status.model || "--";
@@ -1824,8 +2175,12 @@
         case "job_ended":
           work.running = Math.max(0, work.running - 1);
           showToast(t(msg.status === "done" ? "job_ended_done" : "job_ended_failed", { task: msg.task.slice(0, 90) }), msg.status === "done" ? "ok" : "warn", 9000);
+          if ((msg.origin || "").startsWith("plan:")) break; // its report arrives as the plan says
           appendTranscript("sys", [msg.report, ...(msg.notes || [])].join(" "));
           sealTranscriptTurn();
+          break;
+        case "plan_ended":
+          plans.show(msg);
           break;
         case "safety_mode_updated":
           setSafetyUi(msg.mode);
@@ -1962,6 +2317,9 @@
     el.settingsModal.classList.add("open");
     phone.render();
     phone.follow();
+    ["planSaid", "calSaid", "mailSaid"].forEach((id) => plans.say(id));
+    work.el("mailPassword").value = "";
+    plans.load().then(plans.follow);
     el.cfgApiKey.focus();
     apiFetch("/api/memory").then((data) => { el.cfgMemory.value = (data.notes || []).join("\n"); }).catch(() => {});
   }
